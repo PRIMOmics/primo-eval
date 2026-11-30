@@ -44,8 +44,9 @@ rendered once per results file, for a page load or a click on a pill, with no
 reload and no new fetch. After the first page load of new pages, a background
 thread renders every view, so a click on a pill finds its view ready. A click is
 one direct request, not a job in the queue. The pills share one event: a click
-made while another one runs waits, and only the last waiting click runs. Until
-the first page load ends, one loader stands in for the pages.
+made while another one runs waits, and only the last waiting click runs. The page
+HTML carries one loader, so the loader is the first and only thing a visitor sees
+until the first page load has filled the pages.
 """
 
 import os
@@ -86,6 +87,7 @@ from evaluator import (
 from leaderboard import RESERVED_COLUMNS, best_of_hvg, source_repositories
 from render import (
     CREDIT,
+    PAGE_LOADER_HEAD,
     VERSION_PARAM,
     cta_html,
     evaluation_confirmation,
@@ -118,6 +120,7 @@ from results import (
     version_rows,
     without_hvg,
 )
+from starlette.middleware import Middleware
 from submit_api import (
     ERROR,
     MAX_FILE_SIZE,
@@ -165,7 +168,7 @@ VIEW_CACHE_SIZE = 1024
 THEME = gr.themes.Base(
     font=[gr.themes.LocalFont("IBM Plex Sans", weights=(400, 700)), "sans-serif"],
     font_mono=[gr.themes.LocalFont("IBM Plex Mono", weights=(400, 700)), "monospace"],
-)
+).set(body_background_fill="#EEF0F7", body_background_fill_dark="#0A1030")
 
 VIEW_URL_JS = """
 (modality, area, task, hvg, pub, board) => {
@@ -187,7 +190,14 @@ VIEW_URL_JS = """
 }
 """
 RELOAD_AFTER_EVALUATION_JS = "() => { window.pmReload = true; }"
-PAGE_READY_JS = '() => document.documentElement.classList.add("pm-ready")'
+PAGE_READY_JS = """
+() => {
+  const show = () => document.querySelector("#pm-site .pm-nav")
+    ? document.documentElement.classList.add("pm-ready")
+    : requestAnimationFrame(show);
+  show();
+}
+"""
 CLEAR_LOADING_JS = '() => document.documentElement.classList.remove("pm-loading")'
 RELOAD_NOTE = (
     '<div class="pm-card"><p class="pm-empty">This page is out of date. '
@@ -902,11 +912,64 @@ def _init(request: gr.Request):
     return page
 
 
+def _with_loader(page: bytes) -> bytes:
+    """The page HTML, with the loader tags in its head and before the app."""
+    if b"</head>" not in page or b"<gradio-app" not in page:
+        return page
+    page = page.replace(b"</head>", PAGE_LOADER_HEAD.encode() + b"</head>", 1)
+    return page.replace(b"<gradio-app", page_loader().encode() + b"<gradio-app", 1)
+
+
+class LoaderInPage:
+    """Put the loader in the HTML of the page, so the loader is its first paint.
+
+    Gradio shows its own boot screen, and adds our CSS only once its scripts run.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/":
+            await self.app(scope, receive, send)
+            return
+        start = None
+        body = b""
+
+        async def send_page(message):
+            nonlocal start, body
+            if message["type"] == "http.response.start":
+                headers = dict(message["headers"])
+                html = headers.get(b"content-type", b"").startswith(b"text/html")
+                if html and b"content-encoding" not in headers:
+                    start = message
+                    return
+            if start is None:
+                await send(message)
+                return
+            body += message.get("body", b"")
+            if message.get("more_body"):
+                return
+            page = _with_loader(body)
+            if page != body:
+                start["headers"] = [
+                    (name, value)
+                    for name, value in start["headers"]
+                    if name != b"content-length"
+                ] + [(b"content-length", str(len(page)).encode())]
+            await send(start)
+            await send({"type": "http.response.body", "body": page})
+
+        await self.app(scope, receive, send_page)
+
+
+APP_KWARGS = {"middleware": [Middleware(LoaderInPage)]}
+
+
 def build_demo() -> gr.Blocks:
     with gr.Blocks(title="PRIMO Benchmark", fill_width=True) as demo:
         page_state = gr.State(None)
         shown_modality = gr.State(None)
-        gr.HTML(page_loader(), padding=False, elem_id="pm-loader")
         with gr.Column(elem_id="pm-site"):
             nav = gr.HTML(padding=False)
             with gr.Tabs(elem_id="pm-pages") as pages:
@@ -1098,4 +1161,5 @@ if __name__ == "__main__":
         head=PAGE_HEAD,
         css_paths=[CSS_PATH],
         js=TABLE_SORT_JS,
+        app_kwargs=APP_KWARGS,
     )
