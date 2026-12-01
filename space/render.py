@@ -40,6 +40,7 @@ from boards import (
 )
 from leaderboard import (
     ELO_ANCHOR_MODEL,
+    PODIUM_SIZE,
     ModelCell,
     TaskCell,
     per_task_table,
@@ -279,6 +280,28 @@ def _task_tooltip(task: dict) -> str:
     )
 
 
+def _with_task_guide(title: str, shown: str, task_guides: dict[str, dict]) -> str:
+    """Wrap a task title in its clinical context, shown on hover and read aloud."""
+    task = next(
+        (
+            candidate
+            for candidate in task_guides.values()
+            if candidate.get("title") == title
+        ),
+        None,
+    )
+    if not task:
+        return shown
+    tooltip = _task_tooltip(task)
+    escaped_tooltip = escape(tooltip, quote=True)
+    task_label = escape(f"{title}. {tooltip}", quote=True)
+    return (
+        '<span class="pm-task-guide" tabindex="0" '
+        f'aria-label="{task_label}" data-tooltip="{escaped_tooltip}">'
+        f'<span class="pm-task-text">{shown}</span></span>'
+    )
+
+
 def _df_to_table(
     df: pd.DataFrame,
     bold_axis: int | None,
@@ -346,23 +369,7 @@ def _df_to_table(
                     f'data-tooltip="{escaped_guide}">{shown}</span>'
                 )
             if task_guides and col == "Task" and text is not None:
-                task = next(
-                    (
-                        candidate
-                        for candidate in task_guides.values()
-                        if candidate.get("title") == text
-                    ),
-                    None,
-                )
-                if task:
-                    tooltip = _task_tooltip(task)
-                    escaped_tooltip = escape(tooltip, quote=True)
-                    task_label = escape(f"{text}. {tooltip}", quote=True)
-                    shown = (
-                        '<span class="pm-task-guide" tabindex="0" '
-                        f'aria-label="{task_label}" data-tooltip="{escaped_tooltip}">'
-                        f'<span class="pm-task-text">{shown}</span></span>'
-                    )
+                shown = _with_task_guide(text, shown, task_guides)
             if isinstance(row[col], TaskCell) and row[col].is_public:
                 shown += PUBLIC_CHIP
             sort_value = (
@@ -426,6 +433,14 @@ RANKED_NOTE = (
 )
 N_TOP = 3
 ORDINAL_SUFFIXES = {1: "st", 2: "nd", 3: "rd"}
+PER_TASK_SWITCH = (
+    '<div class="pm-switch" role="radiogroup" aria-label="Models shown">'
+    '<label><input type="radio" name="pm-per-task" value="top" checked>'
+    f"Top {PODIUM_SIZE}</label>"
+    '<label><input type="radio" name="pm-per-task" value="all">All models</label>'
+    "</div>"
+)
+TASK_NOTE_COLUMNS = ("Family", "Metric", "Area")
 NOT_SCORES = frozenset({"Rank", "Submissions count"})
 RANKED_LABELS = {"Submissions count": "Subm."}
 RANKED_NOTES = {"Model": "paper linked when given"}
@@ -777,22 +792,77 @@ def _ranked_html(table: pd.DataFrame) -> str:
     )
 
 
+def _podium_html(per_task: pd.DataFrame, task_guides: dict[str, dict]) -> str:
+    """The leading models of each task, each with its score and its SD."""
+    podiums = per_task.attrs.get("podiums", {})
+    repeat_sd = per_task.attrs.get("repeat_standard_deviations", {})
+    per_task = per_task.copy(deep=False)
+    per_task.attrs = {}
+    notes = [col for col in TASK_NOTE_COLUMNS if col in per_task.columns]
+    head = "".join(
+        f'<th class="pm-sort" data-sort-index="{index}" tabindex="0" '
+        f'role="button" aria-sort="none" title="Sort by {name}">{name}</th>'
+        for index, name in enumerate(
+            ["Task", *(_ordinal(place) for place in range(1, PODIUM_SIZE + 1))]
+        )
+    )
+    body = []
+    for idx, row in per_task.iterrows():
+        title = str(row["Task"])
+        task = _with_task_guide(title, escape(title), task_guides)
+        if isinstance(row["Task"], TaskCell) and row["Task"].is_public:
+            task += PUBLIC_CHIP
+        note = escape(" · ".join(str(row[col]) for col in notes))
+        cells = [
+            f'<td class="pm-strong">{task}<span class="pm-task-note">{note}</span></td>'
+        ]
+        podium = podiums.get(idx, [])
+        for place in range(PODIUM_SIZE):
+            if place >= len(podium):
+                cells.append('<td class="pm-num--dim">n/a</td>')
+                continue
+            model = podium[place]
+            deviation = repeat_sd.get((idx, model))
+            spread = (
+                f'<span class="pm-sd"> ± {deviation[0]:.3f}</span>' if deviation else ""
+            )
+            first = " pm-pod--first" if place == 0 else ""
+            score = f"{row[model]:.3f}"
+            cells.append(
+                f'<td class="pm-pod{first}" data-sort-value="{score}">'
+                f'<span class="pm-pod-name">{_with_baseline_chip(model)}</span>'
+                f'<span class="pm-pod-score">{score}{spread}</span></td>'
+            )
+        body.append(f"<tr>{''.join(cells)}</tr>")
+    return (
+        '<div class="pm-table-wrap"><table class="pm-table pm-podium">'
+        f"<thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+    )
+
+
 def _per_task_details(per_task: pd.DataFrame, by_id: dict, board: Board) -> str:
-    """The per-task scores, folded under the ranking."""
+    """The per-task scores, folded under the ranking: the top three, or every model.
+
+    The table of every model comes before the podium, so the Find box filters it.
+    """
     table = _df_to_table(
         per_task,
         bold_axis=1,
         empty="No submission has scored on this view yet.",
         task_guides=by_id,
     )
+    switch = podium = ""
+    if not per_task.empty:
+        switch = PER_TASK_SWITCH
+        podium = f'<div class="pm-mode-top">{_podium_html(per_task, by_id)}</div>'
     return (
         '<details class="pm-more"><summary><span class="pm-title">Scores per task'
         f'</span><span class="pm-more-n">{board.n_tasks} tasks</span></summary>'
         '<p class="pm-note">Every submission, partial ones included. Read across a '
         "row. Scores show mean ± SD when repeat-level results are available.</p>"
-        '<input type="search" class="pm-find" placeholder="Find a model" '
-        'aria-label="Find a model">'
-        f"{table}</details>"
+        f'{switch}<div class="pm-mode-all"><input type="search" class="pm-find" '
+        'placeholder="Find a model" aria-label="Find a model">'
+        f"{table}</div>{podium}</details>"
     )
 
 
