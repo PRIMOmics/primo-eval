@@ -674,6 +674,72 @@ def test_a_later_partial_submission_can_add_the_authors_check(registry, named, r
     assert board.loc[0, "Model"].is_author_submission is True
 
 
+def test_an_entry_shows_its_latest_declared_method_type(registry, named, results):
+    rows = _full("m", "2026-01-01")
+    first = results(*rows[:3]).assign(
+        submission_id="first", method_type="representation"
+    )
+    second = results(*rows[3:]).assign(submission_id="second", method_type="baseline")
+    second["submitted_at"] = "2026-02-01"
+
+    board = ranked_table(pd.concat([first, second]), registry, named("bulk RNA"))
+
+    assert board.loc[0, "Model"].method_type == "baseline"
+    assert board.loc[0, "Model"].is_declared_baseline
+
+
+def test_a_slot_without_a_method_type_keeps_the_declared_one(registry, named, results):
+    full = results(*_full("m", "2026-01-01")).assign(method_type="baseline")
+    legacy = results(("m", "t901", 0.11, "2026-02-01"))
+
+    board = ranked_table(pd.concat([full, legacy]), registry, named("bulk RNA"))
+
+    assert board.loc[0, "Model"].is_declared_baseline
+
+
+def test_an_entry_without_a_method_type_is_no_baseline(registry, named, results):
+    board = ranked_table(
+        results(*_full("m", "2026-01-01")), registry, named("bulk RNA")
+    )
+
+    assert board.loc[0, "Model"].method_type == ""
+    assert not board.loc[0, "Model"].is_declared_baseline
+
+
+def test_an_hvg_entry_has_the_method_type_of_its_submission(registry, named, results):
+    df = pd.concat(
+        [results(*_full("m", "2026-01-01")), results(*_full("m + HVG", "2026-01-01"))]
+    ).assign(method_type="baseline")
+
+    board = ranked_table(df, registry, named("bulk RNA"))
+
+    assert [cell.is_hvg for cell in board["Model"]].count(True) == 1
+    assert all(cell.is_declared_baseline for cell in board["Model"])
+
+
+def test_per_task_table_names_the_declared_baselines(registry, named, results):
+    df = pd.concat(
+        [
+            results(*_full("pca-16", "2026-01-01")).assign(method_type="baseline"),
+            results(*_full("eva", "2026-01-01")).assign(method_type="representation"),
+        ]
+    )
+
+    table = per_task_table(df, registry, named("bulk RNA"))
+
+    assert table.attrs["declared_baselines"] == {"pca-16"}
+
+
+def test_our_baselines_are_not_declared_ones(registry, named, flagged_results):
+    df = flagged_results(*_flagged("random-32", "2026-01-01", True)).assign(
+        method_type="baseline"
+    )
+
+    table = per_task_table(df, registry, named("Dermatology"))
+
+    assert table.attrs["declared_baselines"] == set()
+
+
 def test_an_entry_without_repeats_does_not_shrink_the_board_to_one_split(
     registry, named, flagged_results
 ):

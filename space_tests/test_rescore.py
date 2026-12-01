@@ -17,6 +17,7 @@ from rescore import Carry, carried, lost_tasks, representation_of, without_retir
 from results import (
     HVG_REFERENCE_MODEL,
     IS_BASELINE,
+    METHOD_TYPE,
     MODEL_NAME,
     OWNER,
     SUBMISSION_ID,
@@ -92,6 +93,14 @@ def test_a_live_submission_is_carried_with_its_credits_tasks_and_date():
         )
     ]
     assert carries[0].credits[OWNER] == "alice"
+
+
+def test_a_live_submission_keeps_its_method_type():
+    typed = EVA.assign(**{METHOD_TYPE: "baseline"})
+
+    carries, _ = carried(typed, _rows(), [EVA_ARCHIVE], TASKS, set())
+
+    assert carries[0].credits[METHOD_TYPE] == "baseline"
 
 
 def test_the_tasks_a_version_adds_join_the_task_set():

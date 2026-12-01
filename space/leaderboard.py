@@ -8,9 +8,9 @@ scored, so a partial run cannot win by skipping the hard cohorts.
 ``per_task_table`` keeps partial submissions and is never a ranking.
 
 Our baselines rank where their score puts them: pinning one to the bottom would
-hide a foundation model losing to an information-rich expression baseline. Task
-metadata is read defensively, so an old registry yields blank cells rather than
-a broken page.
+hide a foundation model losing to an information-rich expression baseline. So do
+the baselines that submitters declare with their method type. Task metadata is
+read defensively, so an old registry yields blank cells rather than a broken page.
 """
 
 import json
@@ -27,9 +27,11 @@ from boards import (
 )
 from evaluator import _norm_id
 from results import (
+    BASELINE_METHOD,
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
     IS_BASELINE,
+    METHOD_TYPE,
     MODEL_NAME,
     PAPER_LINK,
     SUBMISSION_ID,
@@ -39,6 +41,7 @@ from results import (
     with_author_submission_flag,
     with_baseline_flag,
     with_institution,
+    with_method_type,
     with_paper_link,
     with_submission_id,
 )
@@ -60,14 +63,16 @@ class ModelCell(str):
 
     ``is_hvg`` marks a ``<model> + HVG`` entry, whose label is the parent name.
     ``is_baseline`` marks one of our baselines, whose label keeps its
-    ``(baseline)`` tag so it never merges with a model of the same name. The page
-    shows both flags as chips.
+    ``(baseline)`` tag so it never merges with a model of the same name.
+    ``method_type`` is the type its submitter declared. The page shows these
+    flags as chips.
     """
 
     paper_link: str
     is_author_submission: bool
     is_hvg: bool
     is_baseline: bool
+    method_type: str
 
     def __new__(
         cls,
@@ -76,13 +81,20 @@ class ModelCell(str):
         is_author_submission: bool,
         is_hvg: bool = False,
         is_baseline: bool = False,
+        method_type: str = "",
     ) -> "ModelCell":
         cell = super().__new__(cls, label)
         cell.paper_link = paper_link
         cell.is_author_submission = is_author_submission
         cell.is_hvg = is_hvg
         cell.is_baseline = is_baseline
+        cell.method_type = method_type
         return cell
+
+    @property
+    def is_declared_baseline(self) -> bool:
+        """Whether its submitter declared it a baseline."""
+        return self.method_type == BASELINE_METHOD
 
 
 class TaskCell(str):
@@ -116,9 +128,11 @@ def _ordered(df: pd.DataFrame) -> pd.DataFrame:
     ``_submission_key`` falls back to the timestamp for rows written before
     ``submission_id`` existed, so legacy rows still order deterministically.
     """
-    flagged = with_submission_id(
-        with_paper_link(
-            with_author_submission_flag(with_institution(with_baseline_flag(df)))
+    flagged = with_method_type(
+        with_submission_id(
+            with_paper_link(
+                with_author_submission_flag(with_institution(with_baseline_flag(df)))
+            )
         )
     )
     if flagged.empty:
@@ -279,12 +293,18 @@ def _is_anchor(model: str, is_baseline: bool) -> bool:
     return is_baseline and model == ELO_ANCHOR_MODEL
 
 
+def _method_type(rows: pd.DataFrame) -> str:
+    """The method type of the most recent slot that declares one, or ``""``."""
+    declared = rows.loc[rows[METHOD_TYPE] != "", METHOD_TYPE]
+    return str(declared.iloc[-1]) if not declared.empty else ""
+
+
 def _credit_row(rows: pd.DataFrame) -> pd.Series:
     """The most recent slot carrying an institution or a paper link.
 
-    Its paper link and Authors check fall back to the entry's other slots, so a
-    later partial submission that leaves them blank does not clear them. A full
-    resubmission replaces every slot, so it replaces these credits too.
+    Its paper link, Authors check and method type fall back to the entry's other
+    slots, so a later partial submission that leaves them blank does not clear
+    them. A full resubmission replaces every slot, so it replaces these credits too.
     """
     credited = rows[(rows[INSTITUTION] != "") | (rows[PAPER_LINK] != "")]
     credits = (credited if not credited.empty else rows).iloc[-1].copy()
@@ -292,6 +312,7 @@ def _credit_row(rows: pd.DataFrame) -> pd.Series:
     if not links.empty:
         credits[PAPER_LINK] = links.iloc[-1]
     credits[IS_AUTHOR_SUBMISSION] = bool(rows[IS_AUTHOR_SUBMISSION].any())
+    credits[METHOD_TYPE] = _method_type(rows)
     return credits
 
 
@@ -347,6 +368,7 @@ def _entries(df: pd.DataFrame, by_id: dict[str, dict], board: Board) -> list[dic
                 "institution": credits[INSTITUTION],
                 "paper_link": credits[PAPER_LINK],
                 "is_author_submission": bool(credits[IS_AUTHOR_SUBMISSION]),
+                "method_type": credits[METHOD_TYPE],
                 "submission_id": credits[SUBMISSION_ID],
                 "submitted_at": submitted,
                 "n_submissions": counts.get((str(model), bool(is_baseline)), 1),
@@ -485,6 +507,7 @@ def ranked_table(
             entry["is_author_submission"],
             is_hvg,
             entry["is_baseline"],
+            entry["method_type"],
         )
         row = {
             "Rank": position,
@@ -552,7 +575,8 @@ def per_task_table(
     -------
     pd.DataFrame
         Task rows and model columns ordered by mean over the board, plus a
-        ``Best`` column naming the leading model.
+        ``Best`` column naming the leading model. ``attrs`` holds the repeat
+        standard deviations and the columns of declared baselines.
     """
     scoped = _board_registry(by_id, board)
     if df.empty or not scoped:
@@ -560,7 +584,8 @@ def per_task_table(
 
     scores: dict[tuple[str, str], float] = {}
     repeat_sd: dict[tuple[str, str], tuple[float, int]] = {}
-    for _, r in latest_only(df).iterrows():
+    latest = latest_only(df)
+    for _, r in latest.iterrows():
         task_id = _norm_id(r["task_id"])
         if task_id in scoped:
             model = display_name(str(r[MODEL_NAME]), bool(r[IS_BASELINE]))
@@ -599,7 +624,17 @@ def per_task_table(
         rows.append(row)
     table = pd.DataFrame(rows)
     table.attrs["repeat_standard_deviations"] = displayed_sd
+    table.attrs["declared_baselines"] = _declared_baselines(latest) & set(models)
     return table
+
+
+def _declared_baselines(latest: pd.DataFrame) -> set[str]:
+    """Names of the submitted entries whose latest declared type is baseline."""
+    return {
+        str(model)
+        for (model, is_baseline), rows in latest.groupby([MODEL_NAME, IS_BASELINE])
+        if not is_baseline and _method_type(rows) == BASELINE_METHOD
+    }
 
 
 TASK_COLUMNS = [

@@ -16,6 +16,7 @@
   --pm-accent-2: #3F53B5; --pm-accent-text: #B5532F;
   --pm-mark: #FD7E56; --pm-mark-muted: #A5ACCB; --pm-mark-ink: #0D1B62;
   --pm-panel: #0D1B62; --pm-panel-line: #3F53B5; --pm-panel-ink: #FFFFFF; --pm-panel-ink-2: #BCC3EA;
+  --pm-base-ink: #7A4F00; --pm-base-bg: #FDF0C4; --pm-base-line: #F5B301;
   color-scheme: light;
 }
 .dark {
@@ -25,6 +26,7 @@
   --pm-accent-2: #9AA8FF; --pm-accent-text: #FD9878;
   --pm-mark: #FD7E56; --pm-mark-muted: #5A6394;
   --pm-panel: #162DA3; --pm-panel-line: #3F53B5; --pm-panel-ink: #FFFFFF; --pm-panel-ink-2: #C9D0FF;
+  --pm-base-ink: #FFD25C; --pm-base-bg: #3D2E06;
   color-scheme: dark;
 }
 
@@ -234,7 +236,7 @@ html.pm-loading #pm-board { opacity: .5; transition: opacity .2s ease .15s; }
 .pm-tag { flex: none; font: 600 9.5px/1 var(--pm-f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--pm-ink-3); border: 1px solid var(--pm-line); padding: 3px 4px; border-radius: 999px; white-space: nowrap; }
 .pm-tag--hvg { color: var(--pm-accent-2); border-color: var(--pm-accent-2); }
 .pm-tag--author { color: var(--pm-accent-text); border-color: var(--pm-accent-text); }
-.pm-tag--base { color: var(--pm-ink-2); border-style: dashed; border-color: var(--pm-ink-3); }
+.pm-tag--base { color: var(--pm-base-ink); background: var(--pm-base-bg); border-color: var(--pm-base-line); padding: 3px 6px; }
 #pm-site .pm-note { margin: 12px 0 0; font-size: 13px; color: var(--pm-ink-3); max-width: 64em; }
 #pm-site .pm-empty { margin: 0; padding: 22px 18px; font-size: 15px; color: var(--pm-ink-2); }
 

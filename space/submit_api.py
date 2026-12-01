@@ -17,8 +17,10 @@ refuses such a payload.
 An account can publish ``SUBMISSIONS_PER_DAY`` submissions in 24 hours, through
 the form and the endpoint together. A file can weigh ``MAX_FILE_SIZE`` at most.
 Each submission gives an institution of ``MIN_INSTITUTION_LETTERS`` letters or
-more, and describes its method in ``notes`` in ``MIN_METHOD_LENGTH`` characters or
-more.
+more, describes its method in ``notes`` in ``MIN_METHOD_LENGTH`` characters or
+more, and declares a ``method_type``, one of ``METHOD_TYPES``. The endpoint takes a
+blank type by default, so that an older ``primo submit``, which does not send one,
+gets a refusal that asks to update it rather than an error from Gradio.
 The form and the endpoint share the ``SUBMISSIONS`` queue, so one submission runs
 at a time.
 """
@@ -31,6 +33,7 @@ from http import HTTPStatus
 import pandas as pd
 from results import (
     IS_BASELINE,
+    METHOD_TYPES,
     OWNER,
     SUBMISSION_ID,
     with_baseline_flag,
@@ -48,6 +51,10 @@ MIN_INSTITUTION_LETTERS = 3
 MIN_METHOD_LENGTH = 50
 SUBMITTED_AT = "%Y-%m-%d %H:%M:%S.%f"
 FILE_DATA = "gradio.FileData"
+UPDATE_CLIENT = (
+    "Please pass --method-type baseline or representation. If primo submit does "
+    "not know this option, update primomics: pip install -U primomics"
+)
 
 
 def reply(status: str, message: str, submission_id: str = "") -> dict:
@@ -81,6 +88,7 @@ def route(core: Callable[..., dict]) -> Callable[..., dict]:
         hf_model_link: str,
         notes: str,
         token: str,
+        method_type: str = "",
     ) -> dict:
         """Score one submission file that ``primo submit`` sends."""
         from huggingface_hub import HfApi
@@ -94,6 +102,8 @@ def route(core: Callable[..., dict]) -> Callable[..., dict]:
             )
         if not isinstance(token, str) or not token.strip():
             return reply(REFUSED, "Send a Hugging Face token: run `hf auth login`.")
+        if method_type not in METHOD_TYPES:
+            return reply(REFUSED, UPDATE_CLIENT)
         try:
             username = HfApi().whoami(token=token.strip())["name"]
         except Exception as error:  # noqa: BLE001
@@ -116,6 +126,7 @@ def route(core: Callable[..., dict]) -> Callable[..., dict]:
             submission_path["path"],
             modality,
             model_name,
+            method_type,
             institution,
             is_author_submission,
             email,

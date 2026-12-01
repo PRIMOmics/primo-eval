@@ -30,8 +30,8 @@ the public data repo, and the pages tag them ``Public``.
 Naming the accession behind ``d002`` would put every label one GEO download
 away, so ``sources`` is collapsed to its archive (NCBI GEO / EMBL-EBI
 ArrayExpress) and ``citation`` is never rendered at all. Submitters publish an
-institution, and can add a paper link and an author-submission check; legacy private
-usernames remain hidden.
+institution and a method type (Baseline or Representation), and can add a paper link
+and an author-submission check; legacy private usernames remain hidden.
 
 Failures are surfaced by who owns them: a bad file tells the submitter exactly
 what to fix; an evaluator-side failure says "our side, please retry" and logs
@@ -98,12 +98,16 @@ from render import (
     render_view,
 )
 from results import (
+    BASELINE_METHOD,
     BASELINE_TAG,
     HVG_TAG,
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
+    METHOD_TYPE,
+    METHOD_TYPES,
     OWNER,
     PAPER_LINK,
+    REPRESENTATION_METHOD,
     RESULT_COLUMNS,
     SUBMISSION_ID,
     append_results,
@@ -162,6 +166,16 @@ HIDE = "hide"
 TOGGLE_CHOICES = [("Show", SHOW), ("Hide", HIDE)]
 HVG_CHOICES = [("Show", SHOW), ("Best", BEST), ("Hide", HIDE)]
 DEFAULT_VIEW = (DEFAULT_MODALITY, ALL, ALL, BEST, SHOW)
+METHOD_TYPE_CHOICES = [
+    ("Baseline", BASELINE_METHOD),
+    ("Representation", REPRESENTATION_METHOD),
+]
+METHOD_TYPE_INFO = (
+    "Baseline: nothing pretrained on outside data, such as PCA, highly variable "
+    "genes, a normalization, or a model fitted on the PRIMO data only. "
+    "Representation: a model pretrained on outside data, such as a foundation "
+    "model. Baselines get a Baseline tag on the leaderboard."
+)
 VIEW_CACHE_SIZE = 1024
 
 THEME = gr.themes.Base(
@@ -545,6 +559,7 @@ def run_submission(
     submission_path: str | None,
     modality: str | None,
     model_name: str,
+    method_type: str | None,
     institution: str,
     is_author_submission: bool,
     email: str,
@@ -570,6 +585,8 @@ def run_submission(
         return _refuse("Please upload a submission file.")
     if not model_name or not model_name.strip():
         return _refuse("Please enter a model name.")
+    if method_type not in METHOD_TYPES:
+        return _refuse("Please choose a method type: Baseline or Representation.")
     if not email or not email.strip():
         return _refuse("Please enter a contact email.")
     if sum(char.isalpha() for char in institution or "") < MIN_INSTITUTION_LETTERS:
@@ -640,6 +657,7 @@ def run_submission(
         INSTITUTION: (institution or "").strip(),
         IS_AUTHOR_SUBMISSION: bool(is_author_submission),
         PAPER_LINK: (paper_link or "").strip(),
+        METHOD_TYPE: method_type,
     }
     rows = task_rows(model, result, submitted_at, submission_id, credits)
     if not rows:
@@ -707,6 +725,7 @@ def evaluate(
     submission_path: str,
     modality: str | None,
     model_name: str,
+    method_type: str | None,
     institution: str,
     is_author_submission: bool,
     email: str,
@@ -720,6 +739,7 @@ def evaluate(
         submission_path,
         modality,
         model_name,
+        method_type,
         institution,
         is_author_submission,
         email,
@@ -980,6 +1000,12 @@ def build_demo() -> gr.Blocks:
                                     placeholder="e.g. my-model-v1",
                                     info="Shown on the leaderboard.",
                                 )
+                                method_type_in = gr.Radio(
+                                    METHOD_TYPE_CHOICES,
+                                    label="Method type",
+                                    info=METHOD_TYPE_INFO,
+                                    elem_classes=["pm-seg", "pm-seg--form"],
+                                )
                                 institution_tb = gr.Textbox(
                                     label="Institution",
                                     placeholder="e.g. Example University, or Independent",
@@ -1051,6 +1077,7 @@ def build_demo() -> gr.Blocks:
                 file_in,
                 modality_in,
                 model_tb,
+                method_type_in,
                 institution_tb,
                 author_submission_cb,
                 email_tb,

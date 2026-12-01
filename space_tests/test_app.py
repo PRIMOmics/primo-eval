@@ -82,6 +82,8 @@ def _evaluate(
     published=None,
     model="eva-rna-v1",
     hvg_fails=False,
+    method_type="representation",
+    append_submission=None,
 ) -> str:
     def score_all(path, token, modality, representation, reference=None):
         if reference is not None and hvg_fails:
@@ -96,12 +98,15 @@ def _evaluate(
     monkeypatch.setattr(app, "fetch_hvg_reference", lambda token: "hvg.parquet")
     monkeypatch.setattr(app, "append_results", append_results)
     monkeypatch.setattr(app, "archive_submission", lambda *args: {})
-    monkeypatch.setattr(app, "append_submission", lambda meta, token: None)
+    monkeypatch.setattr(
+        app, "append_submission", append_submission or (lambda meta, token: None)
+    )
 
     return app.evaluate(
         "submission.csv",
         "bulk-rna",
         model,
+        method_type,
         "Scienta",
         True,
         "person@example.org",
@@ -116,6 +121,38 @@ def test_successful_submission_confirms_model_is_on_relevant_boards(monkeypatch)
     summary = _evaluate(monkeypatch, lambda rows, token: None)
 
     assert "eva-rna-v1 is now shown on the relevant boards" in summary
+
+
+@pytest.mark.parametrize("method_type", ["baseline", "representation"])
+def test_the_method_type_is_saved_with_both_entries_and_the_details(
+    monkeypatch, method_type
+):
+    rows, details = [], []
+
+    _evaluate(
+        monkeypatch,
+        lambda new_rows, token: rows.extend(new_rows),
+        method_type=method_type,
+        append_submission=lambda meta, token: details.append(meta),
+    )
+
+    assert {row["model_name"] for row in rows} == {"eva-rna-v1", "eva-rna-v1 + HVG"}
+    assert {row["method_type"] for row in rows} == {method_type}
+    assert [meta["method_type"] for meta in details] == [method_type]
+
+
+@pytest.mark.parametrize("method_type", [None, "", "foundation-model"])
+def test_the_form_needs_a_method_type(monkeypatch, method_type):
+    rows = []
+
+    summary = _evaluate(
+        monkeypatch,
+        lambda new_rows, token: rows.extend(new_rows),
+        method_type=method_type,
+    )
+
+    assert summary == "Please choose a method type: Baseline or Representation."
+    assert rows == []
 
 
 def test_table_sort_prefers_the_numeric_cell_value_over_sd_display_text():
@@ -156,6 +193,7 @@ def test_owned_model_name_does_not_reveal_owner(monkeypatch):
         "submission.csv",
         "bulk-rna",
         "eva-rna-v1",
+        "representation",
         "Scienta",
         True,
         "person@example.org",

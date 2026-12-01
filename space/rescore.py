@@ -6,8 +6,8 @@ has to submit again. An entry is live when it holds the latest row of a slot of
 the old version, on a task that still exists.
 
 - Each live submission is scored again, plain and ``+ HVG``, at the current pins.
-  Its rows keep the model name, submission id, credits and the archive's
-  ``submitted_at``, and carry the current version.
+  Its rows keep the model name, submission id, credits, method type and the
+  archive's ``submitted_at``, and carry the current version.
 - The ``HVG-1200-genes`` baseline is scored again from the reference features,
   which are its submission.
 - An entry keeps its task set: the tasks its old rows covered that still exist,
@@ -65,6 +65,7 @@ from results import (
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
     IS_BASELINE,
+    METHOD_TYPE,
     MODEL_NAME,
     OWNER,
     PAPER_LINK,
@@ -82,7 +83,7 @@ from results import (
 from versions import CURRENT, VERSIONS
 
 LEGACY = "legacy"
-CREDITS = (OWNER, INSTITUTION, IS_AUTHOR_SUBMISSION, PAPER_LINK)
+CREDITS = (OWNER, INSTITUTION, IS_AUTHOR_SUBMISSION, PAPER_LINK, METHOD_TYPE)
 
 
 @dataclass(frozen=True)

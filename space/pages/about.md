@@ -34,8 +34,9 @@ representation is any use in the clinic, and that is the gap PRIMO tries to fill
    Spearman never share a category column.
 
 The probe is identical for everyone, which is what makes the numbers comparable:
-what changes between two rows is the representation behind them. The rows marked
-`(baseline)` are our own submissions. In particular, `HVG-1200-genes` is the
+what changes between two rows is the representation behind them. Rows tagged
+**Baseline** use nothing pretrained on outside data: our own reference submissions,
+and the methods that submitters declare as baselines. Our `HVG-1200-genes` is the
 **HVG-1200 log-normalized linear baseline**: bulk samples use log2(CPM+1), while
 single-cell profiles use per-cell log2(CP10K+1) followed by sample-level mean
 pooling. We retain the 1,200 genes with highest dataset-wide variance, apply

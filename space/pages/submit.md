@@ -19,7 +19,7 @@ python quickstart.py --modality bulk-rna --out submission.parquet
 1. **Choose one modality** → use the selector in the form. The quickstart
    downloads only its datasets from [PRIMOmics/primo](https://huggingface.co/datasets/PRIMOmics/primo).
 2. **Embed that modality** → build **one** file: `dataset_id`, `sample_id`, then one column per embedding dim (`e0`, `e1`, …). CSV / TSV / Parquet, or NPZ.
-3. **Sign in, fill the form, and hit Evaluate.** Give your institution (or Independent) and describe your method. Check **Submitted by the model's authors** when applicable, and provide a paper link to make the model name clickable. A fixed task probe scores each task (AUROC, Pearson or centered Spearman), reported per task category in its native metric.
+3. **Sign in, fill the form, and hit Evaluate.** Choose the method type: **Baseline** when nothing in your method was pretrained on outside data (such as PCA, highly variable genes, a normalization, or a model fitted on the PRIMO data only), **Representation** for a model pretrained on outside data, such as a foundation model. Baselines get a Baseline tag on the leaderboard. Give your institution (or Independent) and describe your method. Check **Submitted by the model's authors** when applicable, and provide a paper link to make the model name clickable. A fixed task probe scores each task (AUROC, Pearson or centered Spearman), reported per task category in its native metric.
 
 ### Or with the command line
 
@@ -45,8 +45,9 @@ exactly one embedding per unique `sample_id`; the submission schema is unchanged
 can weigh 500 MB at most.
 
 **Rules.** The leaderboard evaluates the representations of a model. The
-maintainers read the method of each submission. They can remove an entry, or group
-several variants of one model into one entry. By submitting, you accept these rules.
+maintainers read the method of each submission. They can remove an entry, correct its
+method type, or group several variants of one model into one entry. By submitting,
+you accept these rules.
 
 Files containing dataset IDs from another modality are rejected. **Partial
 submissions are welcome, and they add up.** Cover fewer datasets and you are still
@@ -68,5 +69,5 @@ under your name and credits. Scoring therefore takes about twice as long. Names 
 
 **Your first target is the baselines.** We run our own reference submissions on
 log-normalized expression, whole or cut down to its most variable genes, and they
-sit on the boards labelled `(baseline)`. `HVG-1200-genes` is the HVG-1200
+sit on the boards with a Baseline tag, like the baselines that submitters declare. `HVG-1200-genes` is the HVG-1200
 log-normalized linear baseline, not a raw-count baseline.

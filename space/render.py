@@ -11,9 +11,11 @@ Two rules hold everywhere:
 * Every string that comes from the registry or from a submission goes through
   ``html.escape`` -- board names, blurbs, disease names and, above all, the
   user-chosen model names that become table cells and column headers.
-* New submissions carry a public institution, and can carry an author-submission
-  check and a paper link. Private legacy ``hf_username`` values stay hidden.
-  Public strings and links are validated and escaped before rendering.
+* New submissions carry a public institution and method type, and can carry an
+  author-submission check and a paper link. Private legacy ``hf_username`` values
+  stay hidden. Public strings and links are validated and escaped before rendering.
+* Our baselines and the baselines that submitters declare share one Baseline chip;
+  only its title tells them apart. Representations get no chip.
 
 Pages are ``<a href="?tab=name">`` links in the top bar; the page script in
 ``app.py`` switches the page without a reload when the link stays on the same board
@@ -73,6 +75,10 @@ PUBLIC_CHIP = (
 )
 BASELINE_CHIP = (
     '<span class="pm-tag pm-tag--base" title="Our reference model">Baseline</span>'
+)
+DECLARED_BASELINE_CHIP = (
+    '<span class="pm-tag pm-tag--base" title="Nothing pretrained on outside data, '
+    'as declared by its submitter">Baseline</span>'
 )
 MARK_SRC = "/gradio_api/file=assets/primo-mark.webp"
 SPINNER = (
@@ -178,6 +184,8 @@ def _model_cell_html(cell: ModelCell) -> str:
         )
     if cell.is_baseline:
         chips.append(BASELINE_CHIP)
+    elif cell.is_declared_baseline:
+        chips.append(DECLARED_BASELINE_CHIP)
     if cell.is_author_submission:
         chips.append(
             '<span class="pm-tag pm-tag--author" title="Submitted by the model '
@@ -189,11 +197,13 @@ def _model_cell_html(cell: ModelCell) -> str:
     )
 
 
-def _with_baseline_chip(name: str) -> str:
-    """The escaped name, its ``(baseline)`` tag shown as the Baseline chip."""
-    if not name.endswith(f" {BASELINE_TAG}"):
-        return escape(name)
-    return f"{escape(name.removesuffix(f' {BASELINE_TAG}'))} {BASELINE_CHIP}"
+def _with_baseline_chip(name: str, declared: set[str]) -> str:
+    """The escaped name, with the Baseline chip of ours or of a declared baseline."""
+    if name.endswith(f" {BASELINE_TAG}"):
+        return f"{escape(name.removesuffix(f' {BASELINE_TAG}'))} {BASELINE_CHIP}"
+    if name in declared:
+        return f"{escape(name)} {DECLARED_BASELINE_CHIP}"
+    return escape(name)
 
 
 def _score_columns(df: pd.DataFrame) -> list[str]:
@@ -289,6 +299,7 @@ def _df_to_table(
     if df.empty:
         return f'<p class="pm-caption">{escape(empty)}</p>'
     repeat_sd = df.attrs.get("repeat_standard_deviations", {})
+    declared = df.attrs.get("declared_baselines", set())
     df = df.copy(deep=False)
     df.attrs = {}
     score_cols = _score_columns(df)
@@ -296,7 +307,7 @@ def _df_to_table(
 
     head = []
     for index, col in enumerate(df.columns):
-        name = _with_baseline_chip(str(col))
+        name = _with_baseline_chip(str(col), declared)
         align = (
             ' style="text-align:right"'
             if col in score_cols or col in RIGHT_COLUMNS
@@ -324,7 +335,7 @@ def _df_to_table(
                 if isinstance(row[col], ModelCell)
                 else "n/a"
                 if text is None
-                else _with_baseline_chip(text)
+                else _with_baseline_chip(text, declared)
                 if col in NAME_COLUMNS
                 else escape(text)
             )
@@ -421,8 +432,9 @@ RANKED_NOTE = (
     f"anchored on the <code>{ELO_ANCHOR_MODEL}</code> baseline at 1000. Only models "
     "that covered every task scored by this baseline are ranked. Task columns show "
     "the mean score, each in its own metric. <code>+ HVG</code> rows concatenate a "
-    "model with the baseline's features. We score zero-shot representations, so a "
-    "score is not the best a model can reach.</p>"
+    "model with the baseline's features. The Baseline tag marks a method with nothing "
+    "pretrained on outside data: one of ours, or one its submitter declared. We score "
+    "zero-shot representations, so a score is not the best a model can reach.</p>"
 )
 N_TOP = 3
 ORDINAL_SUFFIXES = {1: "st", 2: "nd", 3: "rd"}

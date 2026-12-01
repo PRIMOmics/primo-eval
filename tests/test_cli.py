@@ -371,6 +371,8 @@ def _submit(submission, data_dir, *extra):
             "bulk-rna",
             "--model-name",
             "model-901",
+            "--method-type",
+            "representation",
             "--email",
             "me@example.org",
             "--institution",
@@ -397,6 +399,7 @@ def test_submit_sends_a_checked_file(
     assert call["fields"]["is_author_submission"] is True
     assert call["fields"]["institution"] == "Example University"
     assert call["fields"]["notes"] == METHOD
+    assert call["fields"]["method_type"] == "representation"
     assert "scored and published" in caplog.text
     assert "Submission id: s-901" in caplog.text
 
@@ -480,31 +483,68 @@ def test_submit_stops_on_a_failed_check(
     assert fake_space.calls == []
 
 
+INSTITUTION = ["--institution", "Example University"]
+NOTES = ["--notes", METHOD]
+METHOD_TYPE = ["--method-type", "baseline"]
+
+
+def _parse_submit(*given):
+    return cli.main(
+        [
+            "submit",
+            "sub.parquet",
+            "--modality",
+            "bulk-rna",
+            "--model-name",
+            "model-901",
+            "--email",
+            "me@example.org",
+            *given,
+        ]
+    )
+
+
 @pytest.mark.parametrize(
     ("given", "missing"),
     [
-        (["--notes", METHOD], "--institution"),
-        (["--institution", "Example University"], "--notes"),
+        ([*METHOD_TYPE, *NOTES], "--institution"),
+        ([*METHOD_TYPE, *INSTITUTION], "--notes"),
+        ([*INSTITUTION, *NOTES], "--method-type"),
     ],
 )
-def test_submit_requires_an_institution_and_a_method(capsys, given, missing):
+def test_submit_requires_an_institution_a_method_and_its_type(capsys, given, missing):
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(
-            [
-                "submit",
-                "sub.parquet",
-                "--modality",
-                "bulk-rna",
-                "--model-name",
-                "model-901",
-                "--email",
-                "me@example.org",
-                *given,
-            ]
-        )
+        _parse_submit(*given)
 
     assert exit_info.value.code == 1
     assert f"required: {missing}" in capsys.readouterr().err
+
+
+def test_submit_takes_only_the_known_method_types(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        _parse_submit(*INSTITUTION, *NOTES, "--method-type", "foundation-model")
+
+    assert exit_info.value.code == 1
+    assert "invalid choice: 'foundation-model'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("method_type", cli.METHOD_TYPES)
+def test_submit_sends_the_method_type(
+    fake_hub,
+    fake_space,
+    logged_in,
+    public_tasks,
+    local_data,
+    tmp_path,
+    method_type,
+):
+    submission = write_submission(tmp_path / "sub.parquet", signal_blocks())
+
+    code = _submit(submission, local_data, "--method-type", method_type)
+
+    assert code == 0
+    [call] = fake_space.calls
+    assert call["fields"]["method_type"] == method_type
 
 
 @pytest.mark.parametrize(

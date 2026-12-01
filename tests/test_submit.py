@@ -11,6 +11,7 @@ def _send(path):
         token="hf_test",
         modality="bulk-rna",
         model_name="model-901",
+        method_type="representation",
         email="me@example.org",
         institution="Lab",
         authors=True,
@@ -34,6 +35,7 @@ def test_submit_sends_the_fields_by_name(fake_space, tmp_path):
     assert fields == {
         "modality": "bulk-rna",
         "model_name": "model-901",
+        "method_type": "representation",
         "institution": "Lab",
         "is_author_submission": True,
         "email": "me@example.org",

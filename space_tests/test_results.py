@@ -18,6 +18,7 @@ from results import (
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
     IS_BASELINE,
+    METHOD_TYPE,
     OWNER,
     PAPER_LINK,
     RESULT_COLUMNS,
@@ -42,6 +43,7 @@ from results import (
     with_author_submission_flag,
     with_baseline_flag,
     with_institution,
+    with_method_type,
     with_owner,
     with_paper_link,
     with_submission_id,
@@ -90,6 +92,24 @@ def test_submission_identity_is_part_of_both_schemas():
         SUBMISSION_COLUMNS
     )
     assert "diagnostics" in RESULT_COLUMNS
+
+
+def test_the_method_type_is_part_of_both_schemas():
+    assert METHOD_TYPE in RESULT_COLUMNS
+    assert METHOD_TYPE in SUBMISSION_COLUMNS
+
+
+def test_rows_written_before_the_method_type_existed_have_none():
+    assert list(with_method_type(_frame())[METHOD_TYPE]) == [""]
+
+
+def test_method_types_are_read_in_lower_case_and_unknown_ones_are_blank():
+    typed = with_method_type(
+        pd.DataFrame(
+            {METHOD_TYPE: ["Baseline", " representation ", "foundation", np.nan]}
+        )
+    )
+    assert list(typed[METHOD_TYPE]) == ["baseline", "representation", "", ""]
 
 
 def test_only_baselines_are_labelled():

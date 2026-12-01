@@ -276,6 +276,41 @@ def test_a_baseline_that_leads_a_task_shows_its_chip_in_best(registry, flagged_r
     assert "pca-50 (baseline)</td>" not in per_task
 
 
+def test_a_declared_baseline_reads_the_same_in_both_tables(registry, flagged_results):
+    df = flagged_results(
+        *[("pca-16", tid, 0.9, "2026-01-01", False) for tid in registry],
+        *[("eva", tid, 0.8, "2026-01-01", False) for tid in registry],
+    )
+    df["method_type"] = ["baseline"] * len(registry) + ["representation"] * len(
+        registry
+    )
+    chip = render.DECLARED_BASELINE_CHIP
+
+    html = _view(registry, df)
+
+    assert f'<span class="pm-lrn">pca-16</span>{chip}' in _ranked(html)
+    assert f">pca-16 {chip}</th>" in _per_task(html)
+    assert f'<td class="pm-name">pca-16 {chip}</td>' in _per_task(html)
+    assert '<span class="pm-lrn">eva</span><span class="pm-leader">' in _ranked(html)
+    assert ">eva</th>" in _per_task(html)
+
+
+def test_only_our_baselines_say_they_are_ours(registry, flagged_results):
+    df = flagged_results(
+        *[("pca-50", tid, 0.8, "2026-01-01", True) for tid in registry],
+        *[("pca-16", tid, 0.9, "2026-01-01", False) for tid in registry],
+    )
+    df["method_type"] = "baseline"
+
+    ranked = _ranked(_view(registry, df))
+
+    assert f'<span class="pm-lrn">pca-50</span>{render.BASELINE_CHIP}' in ranked
+    assert (
+        f'<span class="pm-lrn">pca-16</span>{render.DECLARED_BASELINE_CHIP}' in ranked
+    )
+    assert "as declared by its submitter" not in render.BASELINE_CHIP
+
+
 def test_the_submissions_header_says_how_the_count_works(registry, results):
     df = results(*[("eva", tid, 0.8, "2026-01-01") for tid in registry])
 

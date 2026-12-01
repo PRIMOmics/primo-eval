@@ -220,10 +220,12 @@ and send it:
 ```bash
 uv run hf auth login
 uv run primo submit ../my-model/submission.parquet --modality bulk-rna \
-  --model-name my-model --email me@example.org --institution "My Lab" \
+  --model-name my-model --method-type representation --email me@example.org \
+  --institution "My Lab" \
   --notes "An autoencoder trained on public bulk atlases, no PRIMO data" --dry-run
 uv run primo submit ../my-model/submission.parquet --modality bulk-rna \
-  --model-name my-model --email me@example.org --institution "My Lab" \
+  --model-name my-model --method-type representation --email me@example.org \
+  --institution "My Lab" \
   --notes "An autoencoder trained on public bulk atlases, no PRIMO data"
 ```
 
@@ -238,7 +240,11 @@ never stores it: a model name stays with the account that first used it. An
 account can publish 4 submissions in 24 hours, and a file can weigh 500 MB at
 most. Give your lab in `--institution` (or Independent), and describe your method
 in `--notes`, in 50 characters or more: the model, its training data, and any PRIMO
-data it saw. `--authors`, `--paper-link` and `--hf-model` fill the other fields of
+data it saw. Give its type in `--method-type`: `baseline` when nothing in your method
+was pretrained on outside data (such as PCA, highly variable genes, a normalization,
+or a model fitted on the PRIMO data only), `representation` for a model pretrained on
+outside data, such as a foundation model. Baselines get a Baseline tag on the
+leaderboard. `--authors`, `--paper-link` and `--hf-model` fill the other fields of
 the web form.
 
 #### 🌐 In the browser
@@ -246,8 +252,8 @@ the web form.
 Open the
 [**Submit** tab](https://huggingface.co/spaces/PRIMOmics/primo-eval?tab=submit) of the
 leaderboard Space, and sign in with Hugging Face. Choose the modality, enter a model
-name, your institution, a contact email and your method, and upload the file. The
-other fields are optional. Then click **Evaluate**: after a few minutes, your scores
+name, choose its method type (Baseline or Representation), enter your institution, a
+contact email and your method, and upload the file. The other fields are optional. Then click **Evaluate**: after a few minutes, your scores
 show on the boards.
 
 The Submit tab gives the rules that you accept when you submit. It also explains

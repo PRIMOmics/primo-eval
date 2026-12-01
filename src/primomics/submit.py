@@ -2,15 +2,17 @@
 
 The Space exposes a ``/submit`` endpoint whose inputs carry the names of the web
 form's ``/evaluate`` endpoint: ``submission_path``, ``modality``, ``model_name``,
-``institution``, ``is_author_submission``, ``email``, ``paper_link``,
-``hf_model_link`` and ``notes``, plus ``token``, the caller's Hugging Face token.
+``method_type``, ``institution``, ``is_author_submission``, ``email``,
+``paper_link``, ``hf_model_link`` and ``notes``, plus ``token``, the caller's
+Hugging Face token.
 They are passed by name, so a renamed or missing input raises an error instead of
 filling the wrong field. The Space reads the token only to learn who submits, so a
 model name stays with the account that first used it. It replies with a ``status``
 (``published``, ``refused`` or ``error``), a ``message`` and a ``submission_id``.
 The Space takes a file of ``MAX_FILE_BYTES`` at most. It refuses an institution
 with fewer than ``MIN_INSTITUTION_LETTERS`` letters, or a method in ``notes`` shorter
-than ``MIN_METHOD_LENGTH`` characters.
+than ``MIN_METHOD_LENGTH`` characters, and a ``method_type`` not in
+``METHOD_TYPES``.
 """
 
 from pathlib import Path
@@ -27,6 +29,7 @@ REPLY_KEYS = ("status", "message", "submission_id")
 MAX_FILE_BYTES = 500_000_000
 MIN_INSTITUTION_LETTERS = 3
 MIN_METHOD_LENGTH = 50
+METHOD_TYPES = ("baseline", "representation")
 
 
 def submit(
@@ -35,6 +38,7 @@ def submit(
     token: str,
     modality: str,
     model_name: str,
+    method_type: str,
     email: str,
     institution: str = "",
     authors: bool = False,
@@ -52,6 +56,7 @@ def submit(
             submission_path=handle_file(str(path)),
             modality=modality,
             model_name=model_name,
+            method_type=method_type,
             institution=institution,
             is_author_submission=authors,
             email=email,

@@ -189,6 +189,12 @@ selection is label-blind but fit over every sample of a dataset, so this is an
 information-rich transductive reference rather than a naïve raw-count baseline
 or an expected lower bound. `scripts/baselines.py` builds it from the public data.
 
+Each submission also declares a `method_type`: `baseline` when nothing in the
+method was pretrained on outside data, `representation` for a model pretrained on
+outside data. The boards give our baselines and the declared ones the same
+Baseline tag, and rank them in place too; only the tag's tooltip tells them apart.
+Rows written before this field existed have none, and show as representations.
+
 ## `+ HVG` entries
 
 Every Space submission is scored a second time concatenated with the
@@ -247,7 +253,7 @@ release steps are in `CONTRIBUTING.md`.
   `PRIMOmics/primo-results` (the persisted leaderboard).
 - Results persist as one normalized `task_results.csv` (`model_name, task_id,
   score, repeat_scores, diagnostics, submitted_at, is_baseline, hf_username,
-  version`) in the results dataset; the
+  version, method_type`) in the results dataset; the
   leaderboard is recomputed from it by joining the registry, so it survives
   Space restarts.
 - Among the rows of its version, a board keeps the **latest result for each

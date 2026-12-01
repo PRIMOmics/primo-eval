@@ -51,6 +51,7 @@ from primomics.evaluate import (
 from primomics.submission import DATASET_ID, norm_id
 from primomics.submit import (
     MAX_FILE_BYTES,
+    METHOD_TYPES,
     MIN_INSTITUTION_LETTERS,
     MIN_METHOD_LENGTH,
     PUBLISHED,
@@ -323,6 +324,7 @@ def _submit(args: argparse.Namespace) -> None:
         token=token,
         modality=args.modality,
         model_name=args.model_name,
+        method_type=args.method_type,
         email=args.email,
         institution=args.institution,
         authors=args.authors,
@@ -417,6 +419,17 @@ def _parser() -> argparse.ArgumentParser:
     send.add_argument("--modality", required=True, choices=sorted(MODALITIES))
     send.add_argument(
         "--model-name", required=True, help="the name shown on the leaderboard"
+    )
+    send.add_argument(
+        "--method-type",
+        required=True,
+        choices=METHOD_TYPES,
+        help=(
+            "baseline: nothing pretrained on outside data, such as PCA, highly "
+            "variable genes, or a model fitted on the PRIMO data only; "
+            "representation: a model pretrained on outside data, such as a "
+            "foundation model. Baselines get a tag on the leaderboard"
+        ),
     )
     send.add_argument(
         "--email", required=True, help="a contact for this submission, kept private"

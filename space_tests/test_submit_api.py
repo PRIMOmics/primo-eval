@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 from gradio_client import Client, handle_file
 from huggingface_hub.utils import HfHubHTTPError
+from results import METHOD_TYPES
 from submit_api import (
     ERROR,
     FILE_DATA,
@@ -25,6 +26,7 @@ from submit_api import (
     REFUSED,
     SUBMISSIONS_PER_DAY,
     SUBMITTED_AT,
+    UPDATE_CLIENT,
     route,
 )
 
@@ -47,6 +49,7 @@ FIELDS = {
     "hf_model_link": "",
     "notes": METHOD,
     "token": ALICE,
+    "method_type": "representation",
 }
 
 
@@ -161,6 +164,8 @@ def test_the_endpoint_takes_exactly_the_fields_of_primo_submit(space):
     assert reply["submission_id"]
     assert set(space.scored) == {UPLOAD["path"]}
     assert {row["hf_username"] for row in space.rows} == {"alice"}
+    assert {row["method_type"] for row in space.rows} == {"representation"}
+    assert [meta["method_type"] for meta in space.meta] == ["representation"]
 
 
 def test_a_name_held_by_another_account_is_refused(space):
@@ -333,6 +338,18 @@ def test_the_minimum_lengths_are_enough(space, field, value):
     assert reply["status"] == PUBLISHED
 
 
+@pytest.mark.parametrize("method_type", ["", "foundation-model"])
+def test_the_endpoint_needs_a_known_method_type(space, method_type):
+    reply = route(app.run_submission)(**{**FIELDS, "method_type": method_type})
+
+    assert reply == {"status": REFUSED, "message": UPDATE_CLIENT, "submission_id": ""}
+    assert space.whoami == space.scored == space.rows == space.meta == []
+
+
+def test_primo_submit_knows_the_method_types_of_the_space():
+    assert _client_constant("METHOD_TYPES") == METHOD_TYPES
+
+
 def test_primo_submit_knows_the_file_limit_of_the_space():
     assert _client_constant("MAX_FILE_BYTES") == MAX_FILE_SIZE
 
@@ -385,6 +402,23 @@ def test_a_file_sent_like_primo_submit_reaches_the_scorer(served, space, tmp_pat
     assert Path(scored) != sent
     assert Path(scored).name == sent.name
     assert Path(scored).read_bytes() == sent.read_bytes()
+
+
+def test_an_older_primo_submit_is_asked_to_update(served, space, tmp_path):
+    sent = tmp_path / "submission.parquet"
+    sent.write_bytes(b"embeddings of model-901")
+    client = Client(
+        served, verbose=False, download_files=False, analytics_enabled=False
+    )
+    fields = {name: value for name, value in FIELDS.items() if name != "method_type"}
+
+    reply = client.predict(
+        **{**fields, "submission_path": handle_file(str(sent))}, api_name="/submit"
+    )
+
+    assert reply["status"] == REFUSED
+    assert "update primomics" in reply["message"]
+    assert space.whoami == space.scored == []
 
 
 def test_gradio_refuses_a_marked_path_that_was_not_uploaded(served, space, tmp_path):

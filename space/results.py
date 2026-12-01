@@ -17,9 +17,16 @@ refuses a name somebody else already claimed. New submissions separately store
 a public ``institution``, an author-submission flag and a paper link;
 legacy owners remain private. Historical ``team`` values are read as institutions.
 
+Each submission also declares a public ``method_type``: ``baseline`` when nothing
+in it was pretrained on outside data, ``representation`` for a model pretrained on
+outside data. ``is_baseline`` marks the rows we made ourselves; ``method_type`` says
+what a submitted method is, as its submitter declared it. Both kinds of baseline get
+the Baseline tag.
+
 Rows written before these columns existed carry no column at all, so every
-reader normalises the baseline flag, ownership, public credits and submission
-identity. Missing legacy public-credit values remain private.
+reader normalises the baseline flag, ownership, public credits, method type and
+submission identity. Missing legacy public-credit values remain private, and a
+missing method type reads as blank, which the pages show as a representation.
 
 Each row records the board ``version`` whose harness scored it, which is always
 the current version of this code. A board shows only the rows of its version.
@@ -62,6 +69,10 @@ IS_AUTHOR_SUBMISSION = "is_author_submission"
 PAPER_LINK = "paper_link"
 SUBMISSION_ID = "submission_id"
 VERSION = "version"
+METHOD_TYPE = "method_type"
+BASELINE_METHOD = "baseline"
+REPRESENTATION_METHOD = "representation"
+METHOD_TYPES = (BASELINE_METHOD, REPRESENTATION_METHOD)
 
 RESULT_COLUMNS = [
     MODEL_NAME,
@@ -77,6 +88,7 @@ RESULT_COLUMNS = [
     PAPER_LINK,
     SUBMISSION_ID,
     VERSION,
+    METHOD_TYPE,
 ]
 SUBMISSION_COLUMNS = [
     MODEL_NAME,
@@ -85,6 +97,7 @@ SUBMISSION_COLUMNS = [
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
     SUBMISSION_ID,
+    METHOD_TYPE,
     "email",
     PAPER_LINK,
     "hf_model_link",
@@ -156,6 +169,13 @@ def with_author_submission_flag(df: pd.DataFrame) -> pd.DataFrame:
         return df.assign(**{IS_AUTHOR_SUBMISSION: False})
     flags = df[IS_AUTHOR_SUBMISSION].astype(str).str.strip().str.lower().isin(TRUTHY)
     return df.assign(**{IS_AUTHOR_SUBMISSION: flags})
+
+
+def with_method_type(df: pd.DataFrame) -> pd.DataFrame:
+    """Guarantee a method-type column; legacy rows and unknown values are blank."""
+    typed = _with_text_column(df, METHOD_TYPE)
+    values = typed[METHOD_TYPE].str.lower()
+    return typed.assign(**{METHOD_TYPE: values.where(values.isin(METHOD_TYPES), "")})
 
 
 def _with_text_column(df: pd.DataFrame, column: str) -> pd.DataFrame:
@@ -405,16 +425,17 @@ def archive_submission(
 
 def read_results(token: str | None, revision: str | None = None) -> pd.DataFrame:
     """Every persisted task score, with baseline, credit and version normalised."""
-    return with_version(
-        with_submission_id(
-            with_paper_link(
-                with_author_submission_flag(
-                    with_institution(
-                        with_owner(
-                            with_baseline_flag(
-                                read_csv(RESULTS_FILE, RESULT_COLUMNS, token, revision)
-                            )
-                        )
+    return _normalized(read_csv(RESULTS_FILE, RESULT_COLUMNS, token, revision))
+
+
+def _normalized(df: pd.DataFrame) -> pd.DataFrame:
+    """Result rows with every flag, credit, method type and version normalised."""
+    return with_method_type(
+        with_version(
+            with_submission_id(
+                with_paper_link(
+                    with_author_submission_flag(
+                        with_institution(with_owner(with_baseline_flag(df)))
                     )
                 )
             )
@@ -440,16 +461,9 @@ def append_results(rows: list[dict], token: str | None) -> None:
         return
 
     def extended(head: str) -> pd.DataFrame:
-        df = pd.concat(
-            [read_results(token, head), pd.DataFrame(rows)], ignore_index=True
-        )
-        return with_version(
-            with_submission_id(
-                with_paper_link(
-                    with_author_submission_flag(
-                        with_institution(with_owner(with_baseline_flag(df)))
-                    )
-                )
+        return _normalized(
+            pd.concat(
+                [read_results(token, head), pd.DataFrame(rows)], ignore_index=True
             )
         )
 
