@@ -87,7 +87,7 @@ MARK_DATA_URI = f"data:image/webp;base64,{b64encode(MARK_PATH.read_bytes()).deco
 PAGE_LOADER_HEAD = (
     f'<link rel="preload" href="{MARK_SRC}" as="image">'
     "<style>"
-    "html:not(.pm-ready) gradio-app { visibility: hidden; }"
+    "html:not(.pm-ready) gradio-app { opacity: 0; }"
     "html.pm-ready #pm-loader { display: none; }"
     "#pm-loader { position: absolute; top: 186px; left: 0; right: 0; display: flex;"
     " flex-direction: column; align-items: center; gap: 18px; }"
