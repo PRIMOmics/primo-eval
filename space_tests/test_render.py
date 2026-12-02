@@ -638,10 +638,30 @@ def test_evaluation_status_announces_that_scoring_is_in_progress():
     assert "Your embeddings are being evaluated... This can take a few minutes." in html
 
 
-def test_the_page_loader_shows_the_mark_and_a_spinner():
+def test_the_page_loader_shows_the_mark_in_the_page_and_a_spinner():
     html = page_loader()
 
-    assert 'class="pm-loader" role="status"' in html
+    assert '<div id="pm-loader" role="status"' in html
     assert 'aria-label="Loading the leaderboard"' in html
-    assert 'src="/gradio_api/file=assets/primo-mark.webp"' in html
+    assert 'src="data:image/webp;base64,' in html
+    assert render.MARK_SRC not in html
     assert 'class="pm-spinner" aria-hidden="true"' in html
+
+
+def test_the_page_loader_head_hides_the_app_until_the_page_is_ready():
+    head = render.PAGE_LOADER_HEAD
+
+    assert "html:not(.pm-ready) gradio-app { opacity: 0; }" in head
+    assert "html.pm-ready #pm-loader { display: none; }" in head
+
+
+def test_the_app_shows_all_its_blocks_in_the_same_frame():
+    """Gradio HTML blocks animate an inherited visibility, one frame late."""
+    assert "visibility" not in render.PAGE_LOADER_HEAD
+
+
+def test_the_page_loader_head_loads_the_mark_of_the_top_bar_early():
+    assert f'<link rel="preload" href="{render.MARK_SRC}" as="image">' in (
+        render.PAGE_LOADER_HEAD
+    )
+    assert f'<img src="{render.MARK_SRC}"' in nav_html("leaderboard")

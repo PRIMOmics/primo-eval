@@ -1,6 +1,7 @@
 """Unit tests for submission feedback in the PRIMO app."""
 
 import ast
+import asyncio
 import importlib
 import os
 import subprocess
@@ -18,7 +19,8 @@ from .conftest import CLOSED, METHOD, REGISTRY
 previous_gradio = sys.modules.get("gradio")
 gradio_stub = ModuleType("gradio")
 gradio_stub.themes = SimpleNamespace(
-    Base=lambda **kwargs: kwargs, LocalFont=lambda name, weights: (name, weights)
+    Base=lambda **kwargs: SimpleNamespace(set=lambda **values: {**kwargs, **values}),
+    LocalFont=lambda name, weights: (name, weights),
 )
 gradio_stub.OAuthProfile = object
 gradio_stub.Request = object
@@ -789,19 +791,72 @@ def test_the_top_bar_links_reload_after_an_evaluation():
     )
 
 
-def test_the_page_shows_one_loader_until_the_first_page_load_ends():
-    css = Path(app.CSS_PATH).read_text()
+def _sent_through_the_loader(content_type: str, body: bytes, length: int) -> list:
+    """The messages the loader middleware sends for one response of a fake app."""
 
-    assert "html:not(.pm-ready) #pm-site { visibility: hidden; }" in css
-    assert "html.pm-ready #pm-loader { display: none !important; }" in css
+    async def fake_app(scope, receive, send):
+        headers = [
+            (b"content-type", content_type.encode()),
+            (b"content-length", str(length).encode()),
+        ]
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        await send({"type": "http.response.body", "body": body})
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "method": "GET", "path": "/"}
+    asyncio.run(app.LoaderInPage(fake_app)(scope, None, send))
+    return sent
+
+
+def test_the_page_html_brings_the_loader_before_the_app():
+    page = b"<html><head></head><body><gradio-app></gradio-app></body></html>"
+
+    start, body = _sent_through_the_loader("text/html; charset=utf-8", page, len(page))
+
+    html = body["body"].decode()
+    assert html.index(app.PAGE_LOADER_HEAD) < html.index("</head>")
+    assert html.index('<div id="pm-loader"') < html.index("<gradio-app")
+    assert dict(start["headers"])[b"content-length"] == str(len(html)).encode()
+
+
+def test_the_loader_middleware_leaves_other_responses_as_they_are():
+    data = _sent_through_the_loader("application/json", b"{}", 2)
+    head = _sent_through_the_loader("text/html; charset=utf-8", b"", 64)
+
+    assert data[1]["body"] == b"{}"
+    assert dict(head[0]["headers"])[b"content-length"] == b"64"
+    assert head[1]["body"] == b""
+
+
+def test_the_served_page_paints_the_loader_on_the_page_color_first():
+    _check_the_space_build(
+        "from fastapi import FastAPI; "
+        "from fastapi.testclient import TestClient; "
+        "import gradio as gr; "
+        "server = gr.mount_gradio_app("
+        "FastAPI(), demo, '/', app_kwargs=app.APP_KWARGS, theme=app.THEME); "
+        "page = TestClient(server).get('/').text; "
+        "assert page.index(app.PAGE_LOADER_HEAD) < page.index('</head>'); "
+        "assert page.index('<div id=\"pm-loader\"') < page.index('<gradio-app'); "
+        "assert '--bg: #EEF0F7;' in page, page[:3000]"
+    )
+
+
+def test_the_page_shows_once_its_first_page_load_fills_it():
+    assert 'document.querySelector("#pm-site .pm-nav")' in app.PAGE_READY_JS
+    assert "requestAnimationFrame(show)" in app.PAGE_READY_JS
     _check_the_space_build(
         "blocks = demo.blocks.values(); "
-        "assert any(getattr(b, 'elem_id', None) == 'pm-loader' for b in blocks); "
+        "assert not any(getattr(b, 'elem_id', None) == 'pm-loader' for b in blocks); "
         "fns = list(demo.fns.values()); "
         "init = next(fn for fn in fns if fn.name == '_init'); "
         "assert init.show_progress == 'hidden', init.show_progress; "
         "after = [fn.js for fn in fns if fn.trigger_after == init._id]; "
-        "assert app.PAGE_READY_JS in after, after"
+        "assert after == [app.PAGE_READY_JS], after"
     )
 
 
