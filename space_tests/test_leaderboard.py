@@ -178,6 +178,23 @@ def test_per_task_keeps_partial_submissions_with_gaps(registry, named, results):
     assert table.loc["Crohn HBI", "Best"] == "full"
 
 
+def test_the_podium_ranks_unrounded_finite_scores_like_best(registry, named, results):
+    """Two scores equal once rounded keep their true order; a NaN takes no place."""
+    df = results(
+        ("ahead", "t901", 0.70004, "2026-01-01"),
+        ("behind", "t901", 0.70001, "2026-01-01"),
+        ("behind", "t902", 0.99, "2026-01-01"),
+        ("third", "t901", 0.6, "2026-01-01"),
+        ("fourth", "t901", 0.5, "2026-01-01"),
+        ("broken", "t901", float("nan"), "2026-01-01"),
+    )
+
+    table = per_task_table(df, registry, named("Gastroenterology"))
+
+    assert table.attrs["podiums"][0] == ["ahead", "behind", "third"]
+    assert table.loc[0, "Best"] == "ahead"
+
+
 def test_per_task_exposes_sd_only_for_multiple_stored_repeats(registry, named, results):
     df = results(
         ("repeated", "t901", 0.7, "2026-01-01"),

@@ -46,6 +46,14 @@ def _per_task(html: str) -> str:
     return html.split('class="pm-more"')[1]
 
 
+def _every_model(html: str) -> str:
+    return _per_task(html).split('class="pm-mode-top"')[0]
+
+
+def _podium(html: str) -> str:
+    return _per_task(html).split('class="pm-mode-top"')[1]
+
+
 # ------------------------------------------------------------------ the view
 def test_the_view_card_names_the_view_and_counts_its_tasks(registry, results):
     name = "Bulk RNAseq · Gastroenterology · All tasks"
@@ -273,6 +281,7 @@ def test_a_baseline_that_leads_a_task_shows_its_chip_in_best(registry, flagged_r
     per_task = _per_task(_view(registry, df))
 
     assert f'<td class="pm-name">pca-50 {render.BASELINE_CHIP}</td>' in per_task
+    assert f'"pm-pod-name">pca-50 {render.BASELINE_CHIP}</span>' in per_task
     assert "pca-50 (baseline)</td>" not in per_task
 
 
@@ -360,7 +369,7 @@ def test_per_task_scores_show_sd_only_when_repeats_are_available(registry, resul
     assert ".pm-table .pm-sd { display: inline;" in css
     assert 'data-sort-value="0.700"' in html
     assert "Standard deviation across 2 repeats: 0.141" in html
-    assert html.count('class="pm-sd"') == 1
+    assert _every_model(html).count('class="pm-sd"') == 1
     assert "Scores show mean ± SD when repeat-level results are available." in html
 
 
@@ -372,6 +381,57 @@ def test_per_task_table_has_a_box_to_find_a_model(registry, results):
     assert '<input type="search" class="pm-find" placeholder="Find a model"' in per_task
     assert re.search(r"<th [^>]*data-score[^>]*>eva</th>", per_task)
     assert not re.search(r"<th [^>]*data-score[^>]*>Task</th>", per_task)
+
+
+def test_the_find_box_filters_the_table_of_every_model(registry, results):
+    """The Find box filters the first table of the fold, so the podium comes after."""
+    df = results(*[("eva", task_id, 0.8, "2026-01-01") for task_id in registry])
+
+    per_task = _per_task(_view(registry, df))
+
+    every_model = per_task.index('<table class="pm-table"')
+    assert per_task.index('class="pm-find"') < every_model
+    assert every_model < per_task.index('class="pm-table pm-podium"')
+
+
+def test_scores_per_task_open_on_the_top_three(registry, results):
+    df = results(*[("eva", task_id, 0.8, "2026-01-01") for task_id in registry])
+    css = Path(render.__file__).with_name("primo.css").read_text()
+
+    per_task = _per_task(_view(registry, df))
+
+    assert 'value="top" checked>Top 3</label>' in per_task
+    assert 'value="all">All models</label>' in per_task
+    assert ':has(.pm-switch input[value="top"]:checked) .pm-mode-all' in css
+    assert ':has(.pm-switch input[value="all"]:checked) .pm-mode-top' in css
+
+
+def test_the_top_three_show_each_model_with_its_score_and_sd(registry, results):
+    """Four models on the first task, one on the second, none on the third."""
+    df = results(
+        ("a", "t901", 0.9, "2026-01-01"),
+        ("b", "t901", 0.8, "2026-01-01"),
+        ("c", "t901", 0.7, "2026-01-01"),
+        ("d", "t901", 0.6, "2026-01-01"),
+        ("a", "t902", 0.5, "2026-01-01"),
+    ).assign(repeat_scores=["", "[0.7, 0.9]", "", "", ""])
+
+    podium = _podium(_view(registry, df, area="gastroenterology"))
+
+    assert re.findall(r'"pm-pod-name">([^<]+)<', podium) == ["a", "b", "c", "a"]
+    assert '0.800<span class="pm-sd"> ± 0.141</span>' in podium
+    assert podium.count('<td class="pm-num--dim">n/a</td>') == 5
+    assert '<span class="pm-task-note">Treatment outcome · AUROC</span>' in podium
+    assert "Patients: 90 patients with Crohn Disease, Ulcerative Colitis" in podium
+
+
+def test_the_top_three_sort_on_their_scores(registry, results):
+    """A podium cell sorts on its score, not on the name of its model."""
+    df = results(("a", "t901", 0.9, "2026-01-01"), ("b", "t902", 0.6, "2026-01-01"))
+
+    podium = _podium(_view(registry, df, area="gastroenterology"))
+
+    assert re.findall(r'data-sort-value="([^"]+)"', podium) == ["0.900", "0.600"]
 
 
 def test_task_tooltip_discloses_repeated_collection_samples(registry, results):
@@ -418,7 +478,8 @@ def test_native_score_cells_explain_ranges_and_random_performance(registry, resu
 
 def test_only_public_tasks_get_a_public_chip(registry, results):
     df = results(*[("eva", tid, 0.8, "2026-01-01") for tid in registry])
-    for html in (_view(registry, df), render_tasks(registry)):
+    view = _view(registry, df)
+    for html in (_every_model(view), _podium(view), render_tasks(registry)):
         assert html.count('class="pm-public-chip"') == 1
         assert re.search(r'Psoriasis PASI(</span>)+ <span class="pm-public-chip"', html)
 

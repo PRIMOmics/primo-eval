@@ -259,6 +259,19 @@ html.pm-loading #pm-board { opacity: .5; transition: opacity .2s ease .15s; }
 #pm-site .pm-more .pm-table tbody tr:hover td:first-child { background: var(--pm-surface-2); }
 #pm-site .pm-more .pm-task-text { display: inline-block; max-width: 30em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 #pm-site .pm-table .pm-sd { display: inline; margin-left: 4px; font-size: 11px; color: var(--pm-ink-3); }
+#pm-site .pm-more .pm-switch { display: flex; width: fit-content; gap: 3px; margin: 0 0 12px; padding: 3px; border: 1px solid var(--pm-line); border-radius: 999px; background: var(--pm-bg); }
+#pm-site .pm-more .pm-switch label { position: relative; display: inline-flex; align-items: center; padding: 7px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; font: 500 13px/1 var(--pm-f-mono); color: var(--pm-ink-2); }
+#pm-site .pm-more .pm-switch label:hover { color: var(--pm-ink); background: var(--pm-surface-2); }
+#pm-site .pm-more .pm-switch label:has(input:checked) { background: var(--pm-ink); color: var(--pm-bg); }
+#pm-site .pm-more .pm-switch label:has(input:focus-visible) { outline: 2px solid var(--pm-accent-2); outline-offset: 2px; }
+#pm-site .pm-more .pm-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+#pm-site .pm-more:has(.pm-switch input[value="top"]:checked) .pm-mode-all, #pm-site .pm-more:has(.pm-switch input[value="all"]:checked) .pm-mode-top { display: none; }
+#pm-site .pm-more .pm-podium .pm-task-text { max-width: 26em; }
+#pm-site .pm-more .pm-task-note { display: block; max-width: 30em; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; font: 500 11.5px/1.2 var(--pm-f-body); color: var(--pm-ink-3); }
+#pm-site .pm-more .pm-podium td.pm-pod { padding-right: 22px; }
+#pm-site .pm-more .pm-pod-name { display: block; font-weight: 600; color: var(--pm-ink); }
+#pm-site .pm-more .pm-pod-score { display: block; margin-top: 3px; font: 500 12.5px/1.2 var(--pm-f-mono); color: var(--pm-ink-2); }
+#pm-site .pm-more .pm-pod--first .pm-pod-score { font-weight: 700; color: var(--pm-ink); }
 
 /* tooltips */
 .pm-score-guide, .pm-task-guide { position: relative; display: inline-block; cursor: help; }
