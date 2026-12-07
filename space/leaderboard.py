@@ -48,6 +48,7 @@ from scoring import TaskScore, category_means, sort_key
 
 EMPTY_RANKED_COLUMNS = ["Model"]
 EMPTY_PER_TASK_COLUMNS = ["Task"]
+PODIUM_SIZE = 3
 SCORE_DECIMALS = 3
 ELO_START = 1000.0
 ELO_SCALE = 400 / math.log(10)
@@ -552,7 +553,8 @@ def per_task_table(
     -------
     pd.DataFrame
         Task rows and model columns ordered by mean over the board, plus a
-        ``Best`` column naming the leading model.
+        ``Best`` column naming the leading model. ``attrs["podiums"]`` lists
+        the leading models of each row, best first, ranked on unrounded scores.
     """
     scoped = _board_registry(by_id, board)
     if df.empty or not scoped:
@@ -581,6 +583,7 @@ def per_task_table(
 
     rows = []
     displayed_sd: dict[tuple[int, str], tuple[float, int]] = {}
+    podiums: dict[int, list[str]] = {}
     families = {str(t.get("category", "")) for t in scoped.values()}
     areas = {str(t.get("therapeutic_area", "")) for t in scoped.values()}
     for task_id, task in sorted(scoped.items()):
@@ -595,10 +598,14 @@ def per_task_table(
             row[model] = _round(present.get(model))
             if (task_id, model) in repeat_sd:
                 displayed_sd[(len(rows), model)] = repeat_sd[(task_id, model)]
-        row["Best"] = max(present, key=present.get) if present else None
+        finite = [m for m in present if math.isfinite(present[m])]
+        podium = sorted(finite, key=present.get, reverse=True)[:PODIUM_SIZE]
+        row["Best"] = podium[0] if podium else None
+        podiums[len(rows)] = podium
         rows.append(row)
     table = pd.DataFrame(rows)
     table.attrs["repeat_standard_deviations"] = displayed_sd
+    table.attrs["podiums"] = podiums
     return table
 
 
