@@ -1,10 +1,11 @@
-# Submitted entries that the leaderboard tags as Baseline.
+# Every entry that the leaderboard tags as Baseline: our reference
+# HVG-1200-genes, and the submitted entries that the maintainers pick.
 # A baseline uses nothing pretrained on outside data: for example PCA, highly
 # variable genes, a normalization, or a model fitted on the PRIMO data only.
-# A name also tags its "+ HVG" entry. Our own reference submissions carry the
-# tag already and are not listed here. The maintainers edit this list, and the
+# A name also tags its "+ HVG" entry. The maintainers edit this list, and the
 # tag shows once the Space runs a release that holds the change.
 entries:
+  - "HVG-1200-genes"
   - "PCA-16 (HVG-1200)"
   - "DenoisingAE-64x3 (HVG-1200)"
   - "VST + per-sample z-score"

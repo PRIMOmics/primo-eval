@@ -102,7 +102,7 @@ def test_only_baselines_are_labelled():
 
 
 def test_the_tagged_baselines_are_plain_entry_names():
-    """A tag names a submitted entry: its + HVG entry follows it, ours need none."""
+    """A tag names an entry by its plain name: its + HVG entry follows it."""
     names = yaml.safe_load(TAGGED_BASELINES_FILE.read_text())["entries"]
 
     assert len(names) == len(set(names)) > 0

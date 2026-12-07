@@ -279,8 +279,8 @@ def test_a_baseline_that_leads_a_task_shows_its_chip_in_best(registry, flagged_r
 
 @pytest.fixture
 def tagged(monkeypatch):
-    """The maintainers tag the submitted entry ``pca-901`` as a baseline."""
-    monkeypatch.setattr("results.TAGGED_BASELINES", frozenset({"pca-901"}))
+    """The list names our ``pca-50`` and the submitted entry ``pca-901``."""
+    monkeypatch.setattr("results.TAGGED_BASELINES", frozenset({"pca-50", "pca-901"}))
 
 
 def test_a_tagged_entry_reads_as_a_baseline_in_both_tables(
