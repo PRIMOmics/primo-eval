@@ -17,6 +17,11 @@ refuses a name somebody else already claimed. New submissions separately store
 a public ``institution``, an author-submission flag and a paper link;
 legacy owners remain private. Historical ``team`` values are read as institutions.
 
+The maintainers also tag some submitted entries as baselines, by name, in
+``baselines.yaml``: entries that use nothing pretrained on outside data. The tag
+covers the ``+ HVG`` entry of a listed name. It changes how an entry is shown,
+never how it is scored, ranked or owned.
+
 Rows written before these columns existed carry no column at all, so every
 reader normalises the baseline flag, ownership, public credits and submission
 identity. Missing legacy public-credit values remain private.
@@ -47,6 +52,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 import pandas as pd
+import yaml
 from evaluator import EMBEDDING, RESULTS_REPO, EvaluatorError, load_submission
 from versions import CURRENT
 
@@ -96,6 +102,7 @@ BASELINE_TAG = "(baseline)"
 HVG_TAG = "+ HVG"
 HVG_REFERENCE_MODEL = "HVG-1200-genes"
 HVG_REFERENCE_FILE = f"baselines/{HVG_REFERENCE_MODEL}/submission.parquet"
+TAGGED_BASELINES_FILE = Path(__file__).parent / "baselines.yaml"
 ARCHIVE_DIR = "models"
 ARCHIVE_MANIFEST = "manifest.json"
 WRITE_ATTEMPTS = 3
@@ -197,6 +204,19 @@ def split_hvg_name(model: str) -> tuple[str, bool]:
     if model.endswith(suffix):
         return model.removesuffix(suffix), True
     return model, False
+
+
+def load_tagged_baselines(path: str | Path) -> frozenset[str]:
+    """The names of the submitted entries that ``path`` tags as baselines."""
+    return frozenset(yaml.safe_load(Path(path).read_text())["entries"])
+
+
+TAGGED_BASELINES = load_tagged_baselines(TAGGED_BASELINES_FILE)
+
+
+def is_tagged_baseline(model: str) -> bool:
+    """Whether the maintainers tag this entry, or the one it derives from."""
+    return split_hvg_name(model)[0] in TAGGED_BASELINES
 
 
 def without_hvg(df: pd.DataFrame) -> pd.DataFrame:

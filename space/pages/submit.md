@@ -45,8 +45,9 @@ exactly one embedding per unique `sample_id`; the submission schema is unchanged
 can weigh 500 MB at most.
 
 **Rules.** The leaderboard evaluates the representations of a model. The
-maintainers read the method of each submission. They can remove an entry, or group
-several variants of one model into one entry. By submitting, you accept these rules.
+maintainers read the method of each submission. They can remove an entry, tag it as
+a **Baseline** when it uses nothing pretrained on outside data, or group several
+variants of one model into one entry. By submitting, you accept these rules.
 
 Files containing dataset IDs from another modality are rejected. **Partial
 submissions are welcome, and they add up.** Cover fewer datasets and you are still
@@ -68,5 +69,6 @@ under your name and credits. Scoring therefore takes about twice as long. Names 
 
 **Your first target is the baselines.** We run our own reference submissions on
 log-normalized expression, whole or cut down to its most variable genes, and they
-sit on the boards labelled `(baseline)`. `HVG-1200-genes` is the HVG-1200
+sit on the boards with a **Baseline** tag. So do the submissions that the maintainers
+tag as baselines, such as a PCA or a normalization. `HVG-1200-genes` is the HVG-1200
 log-normalized linear baseline, not a raw-count baseline.

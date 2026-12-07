@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
+import pytest
 import render
 from boards import ALL, build_boards, view_board, without_public
 from leaderboard import ELO_ANCHOR_MODEL
@@ -274,6 +275,61 @@ def test_a_baseline_that_leads_a_task_shows_its_chip_in_best(registry, flagged_r
 
     assert f'<td class="pm-name">pca-50 {render.BASELINE_CHIP}</td>' in per_task
     assert "pca-50 (baseline)</td>" not in per_task
+
+
+@pytest.fixture
+def tagged(monkeypatch):
+    """The maintainers tag the submitted entry ``pca-901`` as a baseline."""
+    monkeypatch.setattr("results.TAGGED_BASELINES", frozenset({"pca-901"}))
+
+
+def test_a_tagged_entry_reads_as_a_baseline_in_both_tables(
+    registry, flagged_results, tagged
+):
+    df = flagged_results(
+        *[("pca-901", tid, 0.9, "2026-01-01", False) for tid in registry],
+        *[("eva", tid, 0.8, "2026-01-01", False) for tid in registry],
+    )
+    chip = render.TAGGED_BASELINE_CHIP
+
+    html = _view(registry, df)
+
+    assert f'<span class="pm-lrn">pca-901</span>{chip}' in _ranked(html)
+    assert f">pca-901 {chip}</th>" in _per_task(html)
+    assert f'<td class="pm-name">pca-901 {chip}</td>' in _per_task(html)
+    assert '<span class="pm-lrn">eva</span><span class="pm-leader">' in _ranked(html)
+    assert ">eva</th>" in _per_task(html)
+
+
+def test_the_hvg_entry_of_a_tagged_entry_is_tagged_too(
+    registry, flagged_results, tagged
+):
+    df = flagged_results(
+        *[("pca-901 + HVG", tid, 0.9, "2026-01-01", False) for tid in registry]
+    )
+    chip = render.TAGGED_BASELINE_CHIP
+
+    html = _view(registry, df)
+
+    assert re.search(
+        r'<span class="pm-lrn">pca-901</span><span class="pm-tag pm-tag--hvg"'
+        rf"[^>]*>\+ HVG</span>{re.escape(chip)}",
+        _ranked(html),
+    )
+    assert f">pca-901 + HVG {chip}</th>" in _per_task(html)
+
+
+def test_only_our_baselines_say_they_are_ours(registry, flagged_results, tagged):
+    df = flagged_results(
+        *[("pca-50", tid, 0.8, "2026-01-01", True) for tid in registry],
+        *[("pca-901", tid, 0.9, "2026-01-01", False) for tid in registry],
+    )
+
+    ranked = _ranked(_view(registry, df))
+
+    assert f'<span class="pm-lrn">pca-50</span>{render.BASELINE_CHIP}' in ranked
+    assert f'<span class="pm-lrn">pca-901</span>{render.TAGGED_BASELINE_CHIP}' in ranked
+    assert 'title="Our reference model"' not in render.TAGGED_BASELINE_CHIP
 
 
 def test_the_submissions_header_says_how_the_count_works(registry, results):

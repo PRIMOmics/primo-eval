@@ -8,6 +8,7 @@ import huggingface_hub
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 from evaluator import EvaluatorError
 from huggingface_hub.errors import (
     HfHubHTTPError,
@@ -25,6 +26,7 @@ from results import (
     SUBMISSION_COLUMNS,
     SUBMISSION_ID,
     SUBMISSIONS_FILE,
+    TAGGED_BASELINES_FILE,
     VERSION,
     WRITE_ATTEMPTS,
     _embedding_manifest,
@@ -34,6 +36,8 @@ from results import (
     archive_submission,
     display_name,
     fetch_hvg_reference,
+    is_tagged_baseline,
+    load_tagged_baselines,
     owner_of,
     read_csv,
     results_hash,
@@ -95,6 +99,28 @@ def test_submission_identity_is_part_of_both_schemas():
 def test_only_baselines_are_labelled():
     assert display_name("pca-50", True) == "pca-50 (baseline)"
     assert display_name("eva-rna-v1", False) == "eva-rna-v1"
+
+
+def test_the_tagged_baselines_are_plain_entry_names():
+    """A tag names a submitted entry: its + HVG entry follows it, ours need none."""
+    names = yaml.safe_load(TAGGED_BASELINES_FILE.read_text())["entries"]
+
+    assert len(names) == len(set(names)) > 0
+    for name in names:
+        assert isinstance(name, str)
+        assert name == name.strip() != ""
+        assert not name.endswith((" (baseline)", " + HVG"))
+
+
+def test_a_tag_also_covers_the_hvg_entry(tmp_path, monkeypatch):
+    listed = tmp_path / "baselines.yaml"
+    listed.write_text('entries:\n  - "pca-901 (HVG)"\n')
+    monkeypatch.setattr("results.TAGGED_BASELINES", load_tagged_baselines(listed))
+
+    assert is_tagged_baseline("pca-901 (HVG)")
+    assert is_tagged_baseline("pca-901 (HVG) + HVG")
+    assert not is_tagged_baseline("pca-901")
+    assert not is_tagged_baseline("eva + HVG")
 
 
 def test_rows_written_before_the_owner_existed_are_unclaimed():
