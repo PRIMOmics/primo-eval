@@ -15,6 +15,9 @@ Two rules hold everywhere:
   check and a paper link. Private legacy ``hf_username`` values stay hidden.
   Public strings and links are validated and escaped before rendering.
 
+Our reference submissions and the entries that ``baselines.yaml`` tags share one
+Baseline chip, in every table; only its title tells them apart.
+
 Pages are ``<a href="?tab=name">`` links in the top bar; the page script in
 ``app.py`` switches the page without a reload when the link stays on the same board
 version. The leaderboard view is picked with Gradio pills in ``app.py``. On a closed
@@ -53,6 +56,7 @@ from results import (
     BASELINE_TAG,
     IS_BASELINE,
     MODEL_NAME,
+    is_tagged_baseline,
     split_hvg_name,
     with_baseline_flag,
 )
@@ -76,6 +80,10 @@ PUBLIC_CHIP = (
 )
 BASELINE_CHIP = (
     '<span class="pm-tag pm-tag--base" title="Our reference model">Baseline</span>'
+)
+TAGGED_BASELINE_CHIP = (
+    '<span class="pm-tag pm-tag--base" title="Nothing pretrained on outside data, '
+    'tagged by the maintainers">Baseline</span>'
 )
 MARK_SRC = "/gradio_api/file=assets/primo-mark.webp"
 SPINNER = (
@@ -202,6 +210,8 @@ def _model_cell_html(cell: ModelCell) -> str:
         )
     if cell.is_baseline:
         chips.append(BASELINE_CHIP)
+    elif is_tagged_baseline(str(cell)):
+        chips.append(TAGGED_BASELINE_CHIP)
     if cell.is_author_submission:
         chips.append(
             '<span class="pm-tag pm-tag--author" title="Submitted by the model '
@@ -214,10 +224,12 @@ def _model_cell_html(cell: ModelCell) -> str:
 
 
 def _with_baseline_chip(name: str) -> str:
-    """The escaped name, its ``(baseline)`` tag shown as the Baseline chip."""
-    if not name.endswith(f" {BASELINE_TAG}"):
-        return escape(name)
-    return f"{escape(name.removesuffix(f' {BASELINE_TAG}'))} {BASELINE_CHIP}"
+    """The escaped name, with the Baseline chip of ours or of a tagged entry."""
+    if name.endswith(f" {BASELINE_TAG}"):
+        return f"{escape(name.removesuffix(f' {BASELINE_TAG}'))} {BASELINE_CHIP}"
+    if is_tagged_baseline(name):
+        return f"{escape(name)} {TAGGED_BASELINE_CHIP}"
+    return escape(name)
 
 
 def _score_columns(df: pd.DataFrame) -> list[str]:
@@ -451,8 +463,10 @@ RANKED_NOTE = (
     f"anchored on the <code>{ELO_ANCHOR_MODEL}</code> baseline at 1000. Only models "
     "that covered every task scored by this baseline are ranked. Task columns show "
     "the mean score, each in its own metric. <code>+ HVG</code> rows concatenate a "
-    "model with the baseline's features. We score zero-shot representations, so a "
-    "score is not the best a model can reach.</p>"
+    "model with the baseline's features. The Baseline tag marks methods with nothing "
+    "pretrained on outside data: our reference, and the submissions that the "
+    "maintainers tag. We score zero-shot representations, so a score is not the best "
+    "a model can reach.</p>"
 )
 N_TOP = 3
 ORDINAL_SUFFIXES = {1: "st", 2: "nd", 3: "rd"}
