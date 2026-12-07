@@ -189,10 +189,9 @@ selection is label-blind but fit over every sample of a dataset, so this is an
 information-rich transductive reference rather than a naïve raw-count baseline
 or an expected lower bound. `scripts/baselines.py` builds it from the public data.
 
-`baselines.yaml` lists every entry that the boards tag as a baseline: our
-`HVG-1200-genes`, and the submitted entries that the maintainers pick, methods with
-nothing pretrained on outside data such as a PCA or a normalization. The submitted
-ones get the Baseline tag of our references, with their own tooltip.
+`baselines.yaml` lists the submitted entries that the maintainers tag as baselines:
+methods with nothing pretrained on outside data, such as a PCA or a normalization.
+The boards give them the Baseline tag of our references, with their own tooltip.
 A listed name also tags its `+ HVG` entry. The tag changes nothing else: these
 entries keep their owner, their credits and their place in the ranking. A change to
 the list shows once the Space runs a release that holds it.

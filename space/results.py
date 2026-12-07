@@ -17,10 +17,10 @@ refuses a name somebody else already claimed. New submissions separately store
 a public ``institution``, an author-submission flag and a paper link;
 legacy owners remain private. Historical ``team`` values are read as institutions.
 
-``baselines.yaml`` names every entry that the boards tag as a baseline: our
-reference, and the submitted entries that the maintainers pick because they use
-nothing pretrained on outside data. The tag covers the ``+ HVG`` entry of a listed
-name. It changes how an entry is shown, never how it is scored, ranked or owned.
+The maintainers also tag some submitted entries as baselines, by name, in
+``baselines.yaml``: entries that use nothing pretrained on outside data. The tag
+covers the ``+ HVG`` entry of a listed name. It changes how an entry is shown,
+never how it is scored, ranked or owned.
 
 Rows written before these columns existed carry no column at all, so every
 reader normalises the baseline flag, ownership, public credits and submission

@@ -16,6 +16,7 @@ from huggingface_hub.errors import (
     RemoteEntryNotFoundError,
 )
 from results import (
+    HVG_REFERENCE_MODEL,
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
     IS_BASELINE,
@@ -102,10 +103,11 @@ def test_only_baselines_are_labelled():
 
 
 def test_the_tagged_baselines_are_plain_entry_names():
-    """A tag names an entry by its plain name: its + HVG entry follows it."""
+    """A tag names a submitted entry: its + HVG entry follows it, ours need none."""
     names = yaml.safe_load(TAGGED_BASELINES_FILE.read_text())["entries"]
 
     assert len(names) == len(set(names)) > 0
+    assert HVG_REFERENCE_MODEL not in names
     for name in names:
         assert isinstance(name, str)
         assert name == name.strip() != ""
