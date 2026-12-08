@@ -547,6 +547,18 @@ def test_a_variant_without_a_public_score_is_not_kept(
     assert _kept(df, registry, named("bulk RNA")) == {"fam-b"}
 
 
+def test_a_variant_that_would_not_be_ranked_is_not_kept(
+    registry, named, results, family
+):
+    """``fam-a`` wins the public ``t904`` but has no private task."""
+    df = results(
+        ("fam-a", "t904", 0.9, "2026-01-01"),
+        *_full("fam-b", "2026-01-01", scores=(0.5,) * 5),
+    )
+
+    assert _kept(df, registry, named("bulk RNA")) == {"fam-b"}
+
+
 def test_every_variant_stays_when_none_has_the_public_tasks(
     registry, named, results, family
 ):

@@ -3,7 +3,7 @@
 # on the public tasks of that modality, and hides the other variants. The mean
 # score is the mean of the category means. Only the variants are compared, on
 # their plain entries, and the kept variant keeps its "+ HVG" entry. A variant
-# needs a score on every public task of the modality to be kept. If no variant
+# needs a score on every task of the modality to be kept. If no variant
 # has them all, every variant stays. On a tie, the variant listed first stays.
 # The kept variant shows a "Best variant" tag. The maintainers edit this list,
 # and the change shows once the Space runs a release that holds it.

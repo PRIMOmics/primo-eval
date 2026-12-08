@@ -196,6 +196,12 @@ A listed name also tags its `+ HVG` entry. The tag changes nothing else: these
 entries keep their owner, their credits and their place in the ranking. A change to
 the list shows once the Space runs a release that holds it.
 
+`families.yaml` groups the submitted entries that are variants of one model. On
+each modality, the boards keep the variant with the best mean score on the public
+tasks, tag it Best variant, and hide the other variants with their `+ HVG`
+entries. A family changes which entries are shown, never their scores, owners or
+credits. A change to the list shows once the Space runs a release that holds it.
+
 ## `+ HVG` entries
 
 Every Space submission is scored a second time concatenated with the

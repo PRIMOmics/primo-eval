@@ -55,13 +55,13 @@ each model. **Best**, the default, keeps the one of the two rows with the higher
 Elo under Show. **Hide** removes the `+ HVG` rows. Elo is always fit on the rows
 that the view shows.
 
-The maintainers can group several variants of one model into a family. On each
+The maintainers can group several variants of one model. On each
 modality, the board keeps the variant with the best mean score on the public tasks
 of that modality, tagged **Best variant**, and hides the other variants. The mean
 score is the mean of the category means. Only the variants are compared: no other
 model and no `+ HVG` row plays a part. The kept variant keeps its `+ HVG` row. A
-variant needs a score on every public task of the modality to be kept. If no
-variant has them all, every variant stays. The private tasks play no part in the
+variant needs a score on every task of the modality to be kept. If no
+variant has them all, every variant stays. The private scores play no part in the
 choice, so they stay a fair test of the kept variant.
 
 Elo orders the rows. Each task family keeps its own column, in its own metric,

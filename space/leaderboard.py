@@ -545,7 +545,7 @@ def best_of_families(
 
     ``board`` holds a whole modality. The mean is ``sort_key``, the mean of the
     category means, of the plain entry of each variant: no other entry plays a
-    part. A variant needs a finite score on every public task of ``board`` to be
+    part. A variant needs a finite score on every task of ``board`` to be
     kept, and when no variant has one, every variant stays. On a tie, the variant
     listed first stays. A ``+ HVG`` entry follows its variant. The rows of a kept
     variant are flagged ``IS_BEST_VARIANT``.
@@ -559,11 +559,9 @@ def best_of_families(
             family = family_of(str(model))
             if family is None or split_hvg_name(str(model))[1]:
                 continue
-            scored = rows[
-                rows["task_id"].map(_norm_id).isin(public)
-                & rows["score"].map(lambda score: math.isfinite(float(score)))
-            ]
-            if set(scored["task_id"].map(_norm_id)) == public:
+            finite = rows[rows["score"].map(lambda score: math.isfinite(float(score)))]
+            if board.task_ids <= set(finite["task_id"].map(_norm_id)):
+                scored = finite[finite["task_id"].map(_norm_id).isin(public)]
                 categories = category_means(scores_from_rows(scored, by_id))
                 means.setdefault(family, {})[str(model)] = sort_key(categories)
     kept = {
