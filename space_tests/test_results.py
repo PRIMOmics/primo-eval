@@ -16,6 +16,7 @@ from huggingface_hub.errors import (
     RemoteEntryNotFoundError,
 )
 from results import (
+    FAMILIES_FILE,
     HVG_REFERENCE_MODEL,
     INSTITUTION,
     IS_AUTHOR_SUBMISSION,
@@ -30,14 +31,17 @@ from results import (
     TAGGED_BASELINES_FILE,
     VERSION,
     WRITE_ATTEMPTS,
+    Family,
     _embedding_manifest,
     append_results,
     append_submission,
     archive_paths,
     archive_submission,
     display_name,
+    family_of,
     fetch_hvg_reference,
     is_tagged_baseline,
+    load_families,
     load_tagged_baselines,
     owner_of,
     read_csv,
@@ -123,6 +127,30 @@ def test_a_tag_also_covers_the_hvg_entry(tmp_path, monkeypatch):
     assert is_tagged_baseline("pca-901 (HVG) + HVG")
     assert not is_tagged_baseline("pca-901")
     assert not is_tagged_baseline("eva + HVG")
+
+
+def test_each_family_lists_plain_entry_names_once():
+    """A family names submitted entries: their + HVG entries follow them."""
+    families = load_families(FAMILIES_FILE)
+    names = [name for family in families for name in family.variants]
+
+    assert len(names) == len(set(names)) > 0
+    assert all(len(family.variants) >= 2 for family in families)
+    for name in names:
+        assert isinstance(name, str)
+        assert name == name.strip() != ""
+        assert not name.endswith((" (baseline)", " + HVG"))
+
+
+def test_a_family_also_holds_the_hvg_entries_of_its_variants(tmp_path, monkeypatch):
+    listed = tmp_path / "families.yaml"
+    listed.write_text('families:\n  fam:\n    - "fam-a"\n    - "fam-b"\n')
+    monkeypatch.setattr("results.FAMILIES", load_families(listed))
+
+    assert family_of("fam-b") == Family("fam", ("fam-a", "fam-b"))
+    assert family_of("fam-a + HVG") == Family("fam", ("fam-a", "fam-b"))
+    assert family_of("fam") is None
+    assert family_of("eva + HVG") is None
 
 
 def test_rows_written_before_the_owner_existed_are_unclaimed():

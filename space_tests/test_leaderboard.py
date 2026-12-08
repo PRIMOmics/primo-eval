@@ -7,10 +7,12 @@ import pytest
 from boards import build_boards
 from leaderboard import (
     ELO_ANCHOR_MODEL,
+    IS_BEST_VARIANT,
     RESERVED_COLUMNS,
     TASK_COLUMNS,
     _entries,
     _paired_splits,
+    best_of_families,
     best_of_hvg,
     latest_only,
     per_task_table,
@@ -482,6 +484,163 @@ def test_best_picks_again_on_each_board(registry, named, results):
 
     assert set(gastroenterology["model_name"]) == {"eva + HVG"}
     assert set(rheumatology["model_name"]) == {"eva"}
+
+
+def _kept(df, registry, board) -> set[str]:
+    return set(best_of_families(df, registry, board)["model_name"])
+
+
+def test_a_family_keeps_the_variant_best_on_the_public_tasks(
+    registry, named, results, family
+):
+    """``t904`` is the only public task: ``fam-b`` wins it and loses all others."""
+    df = results(
+        *_full("fam-a", "2026-01-01", scores=(0.9, 0.9, 0.9, 0.5, 0.9)),
+        *_full("fam-b", "2026-01-01", scores=(0.1, 0.1, 0.1, 0.6, 0.1)),
+        *_full("eva", "2026-01-01"),
+    )
+
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    assert set(kept["model_name"]) == {"fam-b", "eva"}
+    assert set(kept.loc[kept[IS_BEST_VARIANT], "model_name"]) == {"fam-b"}
+
+
+def test_the_pick_weighs_each_category_the_same(registry, named, results, family):
+    """A plain mean would keep ``fam-b``: three of the four public tasks are scores."""
+    for task_id in ("t901", "t902", "t903"):
+        registry[task_id]["public"] = True
+    df = results(
+        *_full("fam-a", "2026-01-01", scores=(0.9, 0.3, 0.3, 0.3, 0.5)),
+        *_full("fam-b", "2026-01-01", scores=(0.5, 0.5, 0.5, 0.5, 0.5)),
+    )
+
+    assert _kept(df, registry, named("bulk RNA")) == {"fam-a"}
+
+
+def test_hvg_rows_play_no_part_and_follow_their_variant(
+    registry, named, results, family
+):
+    df = results(
+        *_full("fam-a", "2026-01-01", scores=(0.5,) * 5),
+        *_full("fam-a + HVG", "2026-01-01", scores=(0.1,) * 5),
+        *_full("fam-b", "2026-01-01", scores=(0.4,) * 5),
+        *_full("fam-b + HVG", "2026-01-01", scores=(0.9,) * 5),
+    )
+
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    assert set(kept["model_name"]) == {"fam-a", "fam-a + HVG"}
+    assert kept[IS_BEST_VARIANT].all()
+
+
+@pytest.mark.parametrize("public_score", [None, float("nan")])
+def test_a_variant_without_a_public_score_is_not_kept(
+    registry, named, results, family, public_score
+):
+    rows = [("fam-a", task_id, 0.9, "2026-01-01") for task_id in REGISTRY]
+    rows = [row for row in rows if row[1] != "t904"]
+    if public_score is not None:
+        rows.append(("fam-a", "t904", public_score, "2026-01-01"))
+    df = results(*rows, *_full("fam-b", "2026-01-01", scores=(0.1,) * 5))
+
+    assert _kept(df, registry, named("bulk RNA")) == {"fam-b"}
+
+
+def test_every_variant_stays_when_none_has_the_public_tasks(
+    registry, named, results, family
+):
+    df = results(
+        ("fam-a", "t901", 0.9, "2026-01-01"),
+        ("fam-b", "t902", 0.1, "2026-01-01"),
+    )
+
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    assert set(kept["model_name"]) == {"fam-a", "fam-b"}
+    assert not kept[IS_BEST_VARIANT].any()
+
+
+def test_every_variant_stays_on_a_modality_without_public_tasks(
+    registry, named, results, family
+):
+    registry["t904"]["public"] = False
+    df = results(
+        *_full("fam-a", "2026-01-01", scores=(0.9,) * 5),
+        *_full("fam-b", "2026-01-01", scores=(0.1,) * 5),
+    )
+
+    assert _kept(df, registry, named("bulk RNA")) == {"fam-a", "fam-b"}
+
+
+def test_on_a_tie_the_variant_listed_first_stays(registry, named, results, family):
+    df = results(*_full("fam-b", "2026-01-01"), *_full("fam-a", "2026-01-01"))
+
+    assert _kept(df, registry, named("bulk RNA")) == {"fam-a"}
+
+
+def test_each_modality_keeps_its_own_variant(registry, results, family):
+    """Only ``fam-b`` has the public single-cell task, so it is kept there."""
+    registry["t900"] = {
+        **registry["t901"],
+        "task_id": "t900",
+        "dataset_id": "d917",
+        "cohort_id": "cohort-e",
+        "modality": "Single Cell RNA",
+        "title": "COVID severity",
+        "public": True,
+    }
+    boards = build_boards(registry)
+    bulk = next(b for b in boards if b.modality == "bulk RNA")
+    single = next(b for b in boards if b.modality == "Single Cell RNA")
+    df = results(
+        *_full("fam-a", "2026-01-01", scores=(0.5, 0.5, 0.5, 0.9, 0.5)),
+        *_full("fam-b", "2026-01-01", scores=(0.5, 0.5, 0.5, 0.1, 0.5)),
+        ("fam-b", "t900", 0.4, "2026-01-01"),
+    )
+
+    assert _kept(df, registry, bulk) == {"fam-a"}
+    assert _kept(df, registry, single) == {"fam-b"}
+
+
+def test_other_entries_and_baselines_stay(registry, named, flagged_results, family):
+    df = flagged_results(
+        *_flagged("fam-a", "2026-01-01", False, scores=(0.9,) * 5),
+        *_flagged("fam-b", "2026-01-01", False, scores=(0.1,) * 5),
+        *_flagged("fam-b", "2026-01-01", True),
+        *_flagged("eva", "2026-01-01", False),
+        *_anchor("2026-01-01"),
+    )
+
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    assert set(zip(kept["model_name"], kept["is_baseline"])) == {
+        ("fam-a", False),
+        ("fam-b", True),
+        ("eva", False),
+        (ELO_ANCHOR_MODEL, True),
+    }
+    assert set(kept.loc[kept[IS_BEST_VARIANT], "model_name"]) == {"fam-a"}
+
+
+def test_the_kept_variant_is_flagged_in_both_tables(registry, named, results, family):
+    df = results(
+        *_full("fam-a", "2026-01-01"),
+        *_full("fam-a + HVG", "2026-01-01"),
+        *_full("fam-b", "2026-01-01", scores=(0.1,) * 5),
+        *_full("eva", "2026-01-01"),
+    )
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    ranked = ranked_table(kept, registry, named("bulk RNA"))
+    per_task = per_task_table(kept, registry, named("bulk RNA"))
+
+    assert {(str(c), c.is_hvg): c.is_best_variant for c in ranked["Model"]} == {
+        ("fam-a", False): True,
+        ("fam-a", True): True,
+        ("eva", False): False,
+    }
+    assert per_task.attrs["best_variants"] == {"fam-a", "fam-a + HVG"}
 
 
 def test_tasks_table_shows_biology_but_never_provenance(registry):

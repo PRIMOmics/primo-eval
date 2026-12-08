@@ -16,7 +16,8 @@ Two rules hold everywhere:
   Public strings and links are validated and escaped before rendering.
 
 Our reference submissions and the entries that ``baselines.yaml`` tags share one
-Baseline chip, in every table; only its title tells them apart.
+Baseline chip, in every table; only its title tells them apart. The variant that
+a family of ``families.yaml`` keeps shows a Best variant chip.
 
 Pages are ``<a href="?tab=name">`` links in the top bar; the page script in
 ``app.py`` switches the page without a reload when the link stays on the same board
@@ -56,6 +57,7 @@ from results import (
     BASELINE_TAG,
     IS_BASELINE,
     MODEL_NAME,
+    family_of,
     is_tagged_baseline,
     split_hvg_name,
     with_baseline_flag,
@@ -212,6 +214,8 @@ def _model_cell_html(cell: ModelCell) -> str:
         chips.append(BASELINE_CHIP)
     elif is_tagged_baseline(str(cell)):
         chips.append(TAGGED_BASELINE_CHIP)
+    if cell.is_best_variant:
+        chips.append(_best_variant_chip(str(cell)))
     if cell.is_author_submission:
         chips.append(
             '<span class="pm-tag pm-tag--author" title="Submitted by the model '
@@ -223,13 +227,29 @@ def _model_cell_html(cell: ModelCell) -> str:
     )
 
 
-def _with_baseline_chip(name: str) -> str:
-    """The escaped name, with the Baseline chip of ours or of a tagged entry."""
+def _best_variant_chip(name: str) -> str:
+    """The Best variant chip, titled with the family of the entry."""
+    title = escape(
+        f"Best of the {family_of(name).name} variants on the public tasks of this "
+        "modality, by mean score. The maintainers group the variants of one model; "
+        "the others are hidden.",
+        quote=True,
+    )
+    return (
+        f'<span class="pm-tag" title="{title}" aria-label="{title}">Best variant</span>'
+    )
+
+
+def _with_chips(name: str, best_variants: frozenset[str]) -> str:
+    """The escaped name, with its Baseline chip and its Best variant chip."""
     if name.endswith(f" {BASELINE_TAG}"):
         return f"{escape(name.removesuffix(f' {BASELINE_TAG}'))} {BASELINE_CHIP}"
+    shown = escape(name)
     if is_tagged_baseline(name):
-        return f"{escape(name)} {TAGGED_BASELINE_CHIP}"
-    return escape(name)
+        shown += f" {TAGGED_BASELINE_CHIP}"
+    if name in best_variants:
+        shown += f" {_best_variant_chip(name)}"
+    return shown
 
 
 def _score_columns(df: pd.DataFrame) -> list[str]:
@@ -347,6 +367,7 @@ def _df_to_table(
     if df.empty:
         return f'<p class="pm-caption">{escape(empty)}</p>'
     repeat_sd = df.attrs.get("repeat_standard_deviations", {})
+    best_variants = df.attrs.get("best_variants", frozenset())
     df = df.copy(deep=False)
     df.attrs = {}
     score_cols = _score_columns(df)
@@ -354,7 +375,7 @@ def _df_to_table(
 
     head = []
     for index, col in enumerate(df.columns):
-        name = _with_baseline_chip(str(col))
+        name = _with_chips(str(col), best_variants)
         align = (
             ' style="text-align:right"'
             if col in score_cols or col in RIGHT_COLUMNS
@@ -382,7 +403,7 @@ def _df_to_table(
                 if isinstance(row[col], ModelCell)
                 else "n/a"
                 if text is None
-                else _with_baseline_chip(text)
+                else _with_chips(text, best_variants)
                 if col in NAME_COLUMNS
                 else escape(text)
             )
@@ -465,8 +486,9 @@ RANKED_NOTE = (
     "the mean score, each in its own metric. <code>+ HVG</code> rows concatenate a "
     "model with the baseline's features. The Baseline tag marks methods with nothing "
     "pretrained on outside data: our reference, and the submissions that the "
-    "maintainers tag. We score zero-shot representations, so a score is not the best "
-    "a model can reach.</p>"
+    "maintainers tag. The Best variant tag marks the one variant of a model that the "
+    "leaderboard keeps: the best on the public tasks. We score zero-shot "
+    "representations, so a score is not the best a model can reach.</p>"
 )
 N_TOP = 3
 ORDINAL_SUFFIXES = {1: "st", 2: "nd", 3: "rd"}
@@ -591,13 +613,13 @@ def updated_on(df: pd.DataFrame) -> str:
 
 
 def _model_count(df: pd.DataFrame) -> int:
-    """Submitted models, a ``+ HVG`` entry counted with its parent, baselines out."""
+    """Submitted models: a ``+ HVG`` entry counts with its parent, a family once."""
     flagged = with_baseline_flag(df)
     if flagged.empty:
         return 0
     return len(
         {
-            split_hvg_name(str(model))[0]
+            family_of(str(model)) or split_hvg_name(str(model))[0]
             for model, is_baseline in zip(flagged[MODEL_NAME], flagged[IS_BASELINE])
             if not is_baseline
         }
@@ -833,6 +855,7 @@ def _podium_html(per_task: pd.DataFrame, task_guides: dict[str, dict]) -> str:
     """The leading models of each task, each with its score and its SD."""
     podiums = per_task.attrs.get("podiums", {})
     repeat_sd = per_task.attrs.get("repeat_standard_deviations", {})
+    best_variants = per_task.attrs.get("best_variants", frozenset())
     per_task = per_task.copy(deep=False)
     per_task.attrs = {}
     notes = [col for col in TASK_NOTE_COLUMNS if col in per_task.columns]
@@ -867,7 +890,7 @@ def _podium_html(per_task: pd.DataFrame, task_guides: dict[str, dict]) -> str:
             score = f"{row[model]:.3f}"
             cells.append(
                 f'<td class="pm-pod{first}" data-sort-value="{score}">'
-                f'<span class="pm-pod-name">{_with_baseline_chip(model)}</span>'
+                f'<span class="pm-pod-name">{_with_chips(model, best_variants)}</span>'
                 f'<span class="pm-pod-score">{score}{spread}</span></td>'
             )
         body.append(f"<tr>{''.join(cells)}</tr>")
@@ -895,8 +918,9 @@ def _per_task_details(per_task: pd.DataFrame, by_id: dict, board: Board) -> str:
     return (
         '<details class="pm-more"><summary><span class="pm-title">Scores per task'
         f'</span><span class="pm-more-n">{board.n_tasks} tasks</span></summary>'
-        '<p class="pm-note">Every submission, partial ones included. Read across a '
-        "row. Scores show mean ± SD when repeat-level results are available.</p>"
+        '<p class="pm-note">Every submission, partial ones included. Of the variants '
+        "of one model, only the best variant shows. Read across a row. Scores show "
+        "mean ± SD when repeat-level results are available.</p>"
         f'{switch}<div class="pm-mode-all"><input type="search" class="pm-find" '
         'placeholder="Find a model" aria-label="Find a model">'
         f"{table}</div>{podium}</details>"
