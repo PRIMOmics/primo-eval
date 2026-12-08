@@ -573,6 +573,22 @@ def test_every_variant_stays_when_none_has_the_public_tasks(
     assert not kept[IS_BEST_VARIANT].any()
 
 
+def test_every_variant_stays_when_only_an_hvg_entry_has_every_task(
+    registry, named, results, family
+):
+    """``fam-a`` misses ``t901`` and ``fam-b`` misses ``t905``."""
+    df = results(
+        *[row for row in _full("fam-a", "2026-01-01") if row[1] != "t901"],
+        *_full("fam-a + HVG", "2026-01-01"),
+        *[row for row in _full("fam-b", "2026-01-01") if row[1] != "t905"],
+    )
+
+    kept = best_of_families(df, registry, named("bulk RNA"))
+
+    assert set(kept["model_name"]) == {"fam-a", "fam-a + HVG", "fam-b"}
+    assert not kept[IS_BEST_VARIANT].any()
+
+
 def test_every_variant_stays_on_a_modality_without_public_tasks(
     registry, named, results, family
 ):
