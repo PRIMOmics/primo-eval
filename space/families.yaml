@@ -5,8 +5,10 @@
 # their plain entries, and the kept variant keeps its "+ HVG" entry. A variant
 # needs a score on every task of the modality to be kept. If no variant
 # has them all, every variant stays. On a tie, the variant listed first stays.
-# The kept variant shows a "Best variant" tag. The maintainers edit this list,
-# and the change shows once the Space runs a release that holds it.
+# The kept variant shows a "Best of N" tag when N variants were compared, and no
+# tag when N is 1. Its submissions count is the highest among the variants. The
+# maintainers edit this list, and the change shows once the Space runs a release
+# that holds it.
 families:
   BulkFormer:
     - "BulkFormer-Atlas"

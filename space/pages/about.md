@@ -57,12 +57,14 @@ that the view shows.
 
 The maintainers can group several variants of one model. On each
 modality, the board keeps the variant with the best mean score on the public tasks
-of that modality, tagged **Best variant**, and hides the other variants. The mean
+of that modality, and hides the other variants. The mean
 score is the mean of the category means. Only the variants are compared: no other
 model and no `+ HVG` row plays a part. The kept variant keeps its `+ HVG` row. A
 variant needs a score on every task of the modality to be kept. If no
 variant has them all, every variant stays. The private scores play no part in the
-choice, so they stay a fair test of the kept variant.
+choice, so they stay a fair test of the kept variant. The kept variant shows a
+**Best of N** tag, where N is the number of variants compared. When only one
+variant is compared, it shows no tag.
 
 Elo orders the rows. Each task family keeps its own column, in its own metric,
 and no column averages across metrics.
@@ -80,7 +82,8 @@ its own tasks.
 **Subm.** (submissions count) is the most times any *single* task result of
 that model was resubmitted, not how many files were uploaded. A model that
 covered twenty tasks across twenty submissions reads 1, because each task was
-submitted once; a model that sent the same task five times reads 5. It shows
+submitted once; a model that sent the same task five times reads 5. For a
+family, it is the highest count among its variants, hidden ones included. It shows
 n/a for our baselines, which we republish ourselves. A published result can be
 corrected, so a 2 or 3 is ordinary; a high number on one task is worth a second
 look.

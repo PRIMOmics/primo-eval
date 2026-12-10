@@ -198,9 +198,11 @@ the list shows once the Space runs a release that holds it.
 
 `families.yaml` groups the submitted entries that are variants of one model. On
 each modality, the boards keep the variant with the best mean score on the public
-tasks, tag it Best variant, and hide the other variants with their `+ HVG`
-entries. A family changes which entries are shown, never their scores, owners or
-credits. A change to the list shows once the Space runs a release that holds it.
+tasks, and hide the other variants with their `+ HVG` entries. The kept variant
+shows a Best of N tag when N variants were compared, and no tag when N is 1. Its
+submissions count is the highest among the variants. A family changes which
+entries are shown, never their scores, owners or credits. A change to the list
+shows once the Space runs a release that holds it.
 
 ## `+ HVG` entries
 

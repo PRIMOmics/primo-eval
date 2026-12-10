@@ -354,7 +354,7 @@ def test_the_kept_variant_shows_its_chip_in_every_table(registry, results, famil
         *[("fam-b", tid, 0.1, "2026-01-01") for tid in registry],
         *[("eva", tid, 0.5, "2026-01-01") for tid in registry],
     )
-    chip = render._best_variant_chip("fam-a")
+    chip = render._best_of_chip("fam-a", 2)
 
     html = _family_view(registry, df)
 
@@ -373,11 +373,11 @@ def test_the_kept_variant_shows_its_chip_in_every_table(registry, results, famil
 
 
 def test_the_chip_names_the_family_and_how_its_variant_was_kept(family):
-    chip = render._best_variant_chip("fam-a + HVG")
+    chip = render._best_of_chip("fam-a + HVG", 2)
 
-    assert chip.startswith('<span class="pm-tag" title="Best of the fam variants ')
+    assert chip.startswith('<span class="pm-tag" title="Best of the 2 fam variants ')
     assert "on the public tasks of this modality, by mean score." in chip
-    assert chip.endswith(">Best variant</span>")
+    assert chip.endswith(">Best of 2</span>")
 
 
 def test_no_variant_shows_the_chip_when_every_variant_stays(registry, results, family):
@@ -390,7 +390,21 @@ def test_no_variant_shows_the_chip_when_every_variant_stays(registry, results, f
 
     assert ">fam-a</th>" in html
     assert ">fam-b</th>" in html
-    assert "Best variant</span>" not in html
+    assert ">Best of " not in html
+
+
+def test_a_variant_compared_alone_shows_no_chip(registry, results, family):
+    """``fam-b`` misses ``t901``, so only ``fam-a`` is compared."""
+    df = results(
+        *[("fam-a", tid, 0.9, "2026-01-01") for tid in registry],
+        *[("fam-b", tid, 0.1, "2026-01-01") for tid in registry if tid != "t901"],
+    )
+
+    html = _family_view(registry, df)
+
+    assert '<span class="pm-lrn">fam-a</span><span class="pm-leader">' in _ranked(html)
+    assert ">Best of " not in html
+    assert "fam-b" not in html
 
 
 def test_the_hero_counts_a_family_as_one_model(boards, results, family):

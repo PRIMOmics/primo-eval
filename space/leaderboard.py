@@ -56,7 +56,8 @@ ELO_START = 1000.0
 ELO_SCALE = 400 / math.log(10)
 ELO_REGULARIZATION = 0.1
 ELO_ANCHOR_MODEL = "HVG-1200-genes"
-IS_BEST_VARIANT = "is_best_variant"
+BEST_OF = "best_of"
+FAMILY_SUBMISSIONS = "family_submissions"
 
 
 class ModelCell(str):
@@ -65,15 +66,15 @@ class ModelCell(str):
     ``is_hvg`` marks a ``<model> + HVG`` entry, whose label is the parent name.
     ``is_baseline`` marks one of our baselines, whose label keeps its
     ``(baseline)`` tag so it never merges with a model of the same name.
-    ``is_best_variant`` marks the variant that a family keeps. The page shows the
-    three flags as chips.
+    ``best_of`` is the number of variants that a family compared to keep this
+    entry, or 0. The page shows the flags and ``best_of`` as chips.
     """
 
     paper_link: str
     is_author_submission: bool
     is_hvg: bool
     is_baseline: bool
-    is_best_variant: bool
+    best_of: int
 
     def __new__(
         cls,
@@ -82,14 +83,14 @@ class ModelCell(str):
         is_author_submission: bool,
         is_hvg: bool = False,
         is_baseline: bool = False,
-        is_best_variant: bool = False,
+        best_of: int = 0,
     ) -> "ModelCell":
         cell = super().__new__(cls, label)
         cell.paper_link = paper_link
         cell.is_author_submission = is_author_submission
         cell.is_hvg = is_hvg
         cell.is_baseline = is_baseline
-        cell.is_best_variant = is_best_variant
+        cell.best_of = best_of
         return cell
 
 
@@ -303,6 +304,11 @@ def _credit_row(rows: pd.DataFrame) -> pd.Series:
     return credits
 
 
+def _column_max(rows: pd.DataFrame, column: str) -> int:
+    """The largest value of a count that ``best_of_families`` adds, or 0."""
+    return int(rows[column].max()) if column in rows else 0
+
+
 def _entries(df: pd.DataFrame, by_id: dict[str, dict], board: Board) -> list[dict]:
     """Rank-ready entries for every model covering the board's scored tasks.
 
@@ -357,12 +363,12 @@ def _entries(df: pd.DataFrame, by_id: dict[str, dict], board: Board) -> list[dic
                 "is_author_submission": bool(credits[IS_AUTHOR_SUBMISSION]),
                 "submission_id": credits[SUBMISSION_ID],
                 "submitted_at": submitted,
-                "n_submissions": counts.get((str(model), bool(is_baseline)), 1),
+                "n_submissions": _column_max(rows, FAMILY_SUBMISSIONS)
+                or counts.get((str(model), bool(is_baseline)), 1),
                 "categories": categories,
                 "rank": sort_key(categories),
                 "is_baseline": bool(is_baseline),
-                "is_best_variant": IS_BEST_VARIANT in rows
-                and bool(rows[IS_BEST_VARIANT].any()),
+                "best_of": _column_max(rows, BEST_OF),
                 "task_scores": task_scores,
                 "repeat_scores": repeat_scores,
             }
@@ -495,7 +501,7 @@ def ranked_table(
             entry["is_author_submission"],
             is_hvg,
             entry["is_baseline"],
-            entry["is_best_variant"],
+            entry["best_of"],
         )
         row = {
             "Rank": position,
@@ -546,9 +552,11 @@ def best_of_families(
     ``board`` holds a whole modality. The mean is ``sort_key``, the mean of the
     category means, of the plain entry of each variant: no other entry plays a
     part. A variant needs a finite score on every task of ``board`` to be
-    kept, and when no variant has one, every variant stays. On a tie, the variant
-    listed first stays. A ``+ HVG`` entry follows its variant. The rows of a kept
-    variant are flagged ``IS_BEST_VARIANT``.
+    compared, and when no variant has one, every variant stays. On a tie, the
+    variant listed first stays. A ``+ HVG`` entry follows its variant. The rows of
+    a kept variant carry ``BEST_OF``, the number of variants compared when it is 2
+    or more, and ``FAMILY_SUBMISSIONS``, the highest submission count among the
+    entries of the family of the same kind, plain or ``+ HVG``.
     """
     public = {task_id for task_id in board.task_ids if by_id[task_id].get(PUBLIC)}
     flagged = with_baseline_flag(df)
@@ -564,16 +572,28 @@ def best_of_families(
                 scored = finite[finite["task_id"].map(_norm_id).isin(public)]
                 categories = category_means(scores_from_rows(scored, by_id))
                 means.setdefault(family, {})[str(model)] = sort_key(categories)
-    kept = {
-        max(family.variants, key=lambda name: by_name.get(name, -math.inf))
-        for family, by_name in means.items()
-    }
-    hidden = {name for family in means for name in family.variants} - kept
+    counts = submission_counts(flagged)
+    best_of: dict[str, int] = {}
+    submitted: dict[str, int] = {}
+    for family, by_name in means.items():
+        kept = max(family.variants, key=lambda name: by_name.get(name, -math.inf))
+        for entry, entries in (
+            (kept, family.variants),
+            (hvg_name(kept), [hvg_name(name) for name in family.variants]),
+        ):
+            best_of[entry] = len(by_name) if len(by_name) > 1 else 0
+            submitted[entry] = max(counts.get((name, False), 0) for name in entries)
+    hidden = {name for family in means for name in family.variants} - set(best_of)
     parents = flagged[MODEL_NAME].astype(str).map(lambda name: split_hvg_name(name)[0])
     ours = flagged[IS_BASELINE].to_numpy(dtype=bool)
     shown = ours | ~parents.isin(hidden).to_numpy(dtype=bool)
-    best = ~ours & parents.isin(kept).to_numpy(dtype=bool)
-    return df[shown].assign(**{IS_BEST_VARIANT: best[shown]})
+    theirs = flagged[MODEL_NAME].astype(str).where(~flagged[IS_BASELINE], "")
+    return df[shown].assign(
+        **{
+            column: theirs.map(values).fillna(0).astype(int).to_numpy()[shown]
+            for column, values in ((BEST_OF, best_of), (FAMILY_SUBMISSIONS, submitted))
+        }
+    )
 
 
 RESERVED_COLUMNS = frozenset({"Task", "Family", "Area", "Modality", "Metric", "Best"})
@@ -603,7 +623,8 @@ def per_task_table(
         Task rows and model columns ordered by mean over the board, plus a
         ``Best`` column naming the leading model. ``attrs["podiums"]`` lists
         the leading models of each row, best first, ranked on unrounded scores.
-        ``attrs["best_variants"]`` names the models that a family keeps.
+        ``attrs["best_of"]`` maps each model that a family keeps to the number
+        of variants compared, when it is 2 or more.
     """
     scoped = _board_registry(by_id, board)
     if df.empty or not scoped:
@@ -611,14 +632,14 @@ def per_task_table(
 
     scores: dict[tuple[str, str], float] = {}
     repeat_sd: dict[tuple[str, str], tuple[float, int]] = {}
-    best_variants: set[str] = set()
+    best_of: dict[str, int] = {}
     for _, r in latest_only(df).iterrows():
         task_id = _norm_id(r["task_id"])
         if task_id in scoped:
             model = display_name(str(r[MODEL_NAME]), bool(r[IS_BASELINE]))
             scores[(task_id, model)] = float(r["score"])
-            if bool(r.get(IS_BEST_VARIANT, False)):
-                best_variants.add(model)
+            if r.get(BEST_OF, 0):
+                best_of[model] = int(r[BEST_OF])
             repeats = _stored_repeat_scores(r)
             if len(repeats) > 1:
                 repeat_sd[(task_id, model)] = (
@@ -658,7 +679,7 @@ def per_task_table(
     table = pd.DataFrame(rows)
     table.attrs["repeat_standard_deviations"] = displayed_sd
     table.attrs["podiums"] = podiums
-    table.attrs["best_variants"] = frozenset(best_variants)
+    table.attrs["best_of"] = best_of
     return table
 
 
