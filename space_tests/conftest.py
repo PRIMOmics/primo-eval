@@ -10,7 +10,7 @@ public task, alone on its dataset and its area.
 import pandas as pd
 import pytest
 from boards import build_boards
-from results import IS_BASELINE
+from results import IS_BASELINE, Family
 from versions import Version
 
 CLOSED = Version(
@@ -158,3 +158,11 @@ def flagged_results():
         return pd.DataFrame(list(rows), columns=[*RESULT_ROW, IS_BASELINE])
 
     return _flagged
+
+
+@pytest.fixture
+def family(monkeypatch) -> Family:
+    """The maintainers group ``fam-a``, then ``fam-b``, as the family ``fam``."""
+    grouped = Family("fam", ("fam-a", "fam-b"))
+    monkeypatch.setattr("results.FAMILIES", (grouped,))
+    return grouped

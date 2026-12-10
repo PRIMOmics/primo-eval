@@ -84,7 +84,12 @@ from evaluator import (
     score_all,
     scoreable_tasks,
 )
-from leaderboard import RESERVED_COLUMNS, best_of_hvg, source_repositories
+from leaderboard import (
+    RESERVED_COLUMNS,
+    best_of_families,
+    best_of_hvg,
+    source_repositories,
+)
 from render import (
     CREDIT,
     PAGE_LOADER_HEAD,
@@ -798,8 +803,13 @@ def _marker(modality: str, area: str, category: str, hvg: str, public: str) -> s
 def _view_html(
     pages: Pages, modality: str, area: str, category: str, hvg: str, public: str
 ) -> str:
-    """The tables of one view after a marker of its pills, once per results file."""
+    """The tables of one view after a marker of its pills, once per results file.
+
+    Each family keeps the variant chosen on the public tasks of the modality, so
+    the same variant shows on every view of the modality.
+    """
     by_id, _, df, _ = pages.state
+    df = best_of_families(df, by_id, view_board(by_id, modality, ALL, ALL))
     board = view_board(by_id, modality, area, category)
     if public == HIDE:
         board = without_public(board, by_id)

@@ -22,6 +22,12 @@ The maintainers also tag some submitted entries as baselines, by name, in
 covers the ``+ HVG`` entry of a listed name. It changes how an entry is shown,
 never how it is scored, ranked or owned.
 
+The maintainers also group the variants of one model into families, by name, in
+``families.yaml``. On each modality, the leaderboard keeps the variant with the
+best mean score on the public tasks and hides the other variants. A ``+ HVG``
+entry belongs to the family of its parent. A family changes which entries are
+shown, never how they are scored or owned.
+
 Rows written before these columns existed carry no column at all, so every
 reader normalises the baseline flag, ownership, public credits and submission
 identity. Missing legacy public-credit values remain private.
@@ -48,6 +54,7 @@ import hashlib
 import io
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 
@@ -103,6 +110,7 @@ HVG_TAG = "+ HVG"
 HVG_REFERENCE_MODEL = "HVG-1200-genes"
 HVG_REFERENCE_FILE = f"baselines/{HVG_REFERENCE_MODEL}/submission.parquet"
 TAGGED_BASELINES_FILE = Path(__file__).parent / "baselines.yaml"
+FAMILIES_FILE = Path(__file__).parent / "families.yaml"
 ARCHIVE_DIR = "models"
 ARCHIVE_MANIFEST = "manifest.json"
 WRITE_ATTEMPTS = 3
@@ -217,6 +225,29 @@ TAGGED_BASELINES = load_tagged_baselines(TAGGED_BASELINES_FILE)
 def is_tagged_baseline(model: str) -> bool:
     """Whether the maintainers tag this entry, or the one it derives from."""
     return split_hvg_name(model)[0] in TAGGED_BASELINES
+
+
+@dataclass(frozen=True)
+class Family:
+    """The variants of one model, of which the leaderboard keeps the best."""
+
+    name: str
+    variants: tuple[str, ...]
+
+
+def load_families(path: str | Path) -> tuple[Family, ...]:
+    """The families that ``path`` lists, each with its variants in listed order."""
+    listed = yaml.safe_load(Path(path).read_text())["families"]
+    return tuple(Family(str(name), tuple(names)) for name, names in listed.items())
+
+
+FAMILIES = load_families(FAMILIES_FILE)
+
+
+def family_of(model: str) -> Family | None:
+    """The family of this entry, or of the one it derives from, if it has one."""
+    name = split_hvg_name(model)[0]
+    return next((family for family in FAMILIES if name in family.variants), None)
 
 
 def without_hvg(df: pd.DataFrame) -> pd.DataFrame:
