@@ -500,6 +500,21 @@ def test_best_chooses_on_the_tasks_the_view_shows(monkeypatch):
     assert rows == [{"eva"}, {"eva + HVG"}]
 
 
+def test_every_view_keeps_the_variant_picked_on_the_public_tasks(monkeypatch, family):
+    """``fam-b`` wins the public ``t904`` and loses every other task."""
+    scores = {"fam-a": (0.9, 0.9, 0.9, 0.1, 0.9), "fam-b": (0.1, 0.1, 0.1, 0.9, 0.1)}
+    views = [
+        ("bulk-rna", ALL, ALL, "show", "show"),
+        ("bulk-rna", "gastroenterology", ALL, "show", "show"),
+        ("bulk-rna", ALL, "clinical-scores", "best", "show"),
+        ("bulk-rna", ALL, ALL, "hide", "hide"),
+    ]
+
+    rows = _rendered_models(monkeypatch, scores, views)
+
+    assert rows == [{"fam-b"}] * len(views)
+
+
 def test_a_new_modality_puts_area_and_task_back_on_all(monkeypatch):
     _counted_builds(monkeypatch, dict(REGISTRY))
     monkeypatch.setattr(app, "results_hash", lambda token: ("a", "commit-a"))

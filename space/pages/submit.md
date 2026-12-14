@@ -47,7 +47,8 @@ can weigh 500 MB at most.
 **Rules.** The leaderboard evaluates the representations of a model. The
 maintainers read the method of each submission. They can remove an entry, tag it as
 a **Baseline** when it uses nothing pretrained on outside data, or group several
-variants of one model into one entry. By submitting, you accept these rules.
+variants of one model: the leaderboard then shows only the variant with the best
+mean score on the public tasks. By submitting, you accept these rules.
 
 Files containing dataset IDs from another modality are rejected. **Partial
 submissions are welcome, and they add up.** Cover fewer datasets and you are still
