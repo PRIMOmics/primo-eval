@@ -409,8 +409,9 @@ def _parser() -> argparse.ArgumentParser:
         help="send a submission file to the leaderboard",
         description=(
             "Check a submission file, then send it to the leaderboard Space, which "
-            "scores every task and publishes the scores. It needs a Hugging Face "
-            "login: run `hf auth login` once."
+            "scores every task. The scores show on the leaderboard after its next "
+            "weekly update, on Sunday at 23:59 (Paris time). It needs a Hugging "
+            "Face login: run `hf auth login` once."
         ),
     )
     send.add_argument("submission", help="a .parquet, .csv, .tsv or .npz file")

@@ -31,6 +31,7 @@ import math
 import numbers
 import re
 from base64 import b64encode
+from datetime import datetime
 from html import escape
 from itertools import pairwise
 from pathlib import Path
@@ -64,6 +65,7 @@ from results import (
     with_baseline_flag,
 )
 from versions import CURRENT, VERSIONS, Version
+from weekly import UPDATE_ZONE, day_label, next_update, update_label
 
 SECTIONS = (MODALITY_GROUP, AREA_GROUP, CATEGORY_GROUP)
 VERSION_PARAM = "version"
@@ -135,7 +137,8 @@ def evaluation_confirmation() -> str:
         '<h2 id="pm-evaluation-confirmation-title">'
         "Evaluate and submit this model?</h2>"
         "<p>Evaluation can take several minutes. If it succeeds, this submission "
-        "will update the public leaderboards.</p>"
+        "shows on the public leaderboards after their next weekly update, on "
+        "Sunday at 23:59 (Paris time).</p>"
         '<div class="pm-dialog-actions">'
         '<button class="pm-btn pm-btn--outline" value="cancel">Cancel</button>'
         '<button class="pm-btn pm-btn--primary" value="confirm">'
@@ -607,11 +610,22 @@ def _hero_art() -> str:
     )
 
 
-def updated_on(df: pd.DataFrame) -> str:
-    """The day of the latest stored result, or ``""`` when there is none."""
+def updated_on(df: pd.DataFrame, update: datetime | None = None) -> str:
+    """The day of ``update`` in Paris, or else of the latest result, or ``""``."""
+    if update is not None:
+        return f"{update.astimezone(UPDATE_ZONE):%Y-%m-%d}"
     if df.empty or "submitted_at" not in df:
         return ""
     return str(df["submitted_at"].astype(str).max())[:10]
+
+
+def _update_stamp(df: pd.DataFrame, update: datetime | None) -> str:
+    """The last and the next weekly update, or else the day of the latest result."""
+    if update is None:
+        updated = updated_on(df)
+        return f"Updated {updated}" if updated else ""
+    following = update_label(next_update(update))
+    return f"Updated {day_label(update)} · next update {following}"
 
 
 def _model_count(df: pd.DataFrame) -> int:
@@ -696,7 +710,12 @@ def nav_html(active_tab: str, version: Version = CURRENT) -> str:
     )
 
 
-def hero_html(boards: list[Board], df: pd.DataFrame, version: Version = CURRENT) -> str:
+def hero_html(
+    boards: list[Board],
+    df: pd.DataFrame,
+    version: Version = CURRENT,
+    update: datetime | None = None,
+) -> str:
     """The title block: version, PRIMO, what it is, its size, and the visual."""
     layers = in_group(boards, MODALITY_GROUP)
     stats = (
@@ -707,10 +726,8 @@ def hero_html(boards: list[Board], df: pd.DataFrame, version: Version = CURRENT)
         (_model_count(df), "models"),
     )
     chips = "".join(f"<li><b>{n:,}</b> {name}</li>" for n, name in stats)
-    updated = updated_on(df)
-    stamp = (
-        f'<span class="pm-updated">Updated {escape(updated)}</span>' if updated else ""
-    )
+    updated = _update_stamp(df, update)
+    stamp = f'<span class="pm-updated">{escape(updated)}</span>' if updated else ""
     badge = f'<span class="pm-ver">v{escape(version.number)}</span>'
     if version != CURRENT:
         badge = (
@@ -955,7 +972,9 @@ def render_view(
     )
 
 
-def history_html(df: pd.DataFrame, version: Version = CURRENT) -> str:
+def history_html(
+    df: pd.DataFrame, version: Version = CURRENT, update: datetime | None = None
+) -> str:
     """The release notes: every board version, what changed, and its board.
 
     A version other than the one on screen links to its board, so a closed
@@ -963,7 +982,11 @@ def history_html(df: pd.DataFrame, version: Version = CURRENT) -> str:
     """
     cite = ", ".join(
         part
-        for part in (f"PRIMO leaderboard v{version.number}", updated_on(df), SPACE_URL)
+        for part in (
+            f"PRIMO leaderboard v{version.number}",
+            updated_on(df, update),
+            SPACE_URL,
+        )
         if part
     )
     items = []

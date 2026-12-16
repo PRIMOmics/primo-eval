@@ -265,8 +265,9 @@ release steps are in `CONTRIBUTING.md`.
   version`) in the results dataset; the
   leaderboard is recomputed from it by joining the registry, so it survives
   Space restarts.
-- Among the rows of its version, a board keeps the **latest result for each
-  `(model name, is_baseline, task)`**,
+- Among the rows of its version submitted before the latest weekly update
+  (Sunday at 23:59, Paris time, see `weekly.py`), a board keeps the **latest
+  result for each `(model name, is_baseline, task)`**,
   so submissions accumulate: a later one fills in the tasks it covers and leaves
   the rest standing, and resubmitting a task replaces just that result. Because a
   task belongs to exactly one modality, one name can hold bulk and single-cell
@@ -279,8 +280,9 @@ release steps are in `CONTRIBUTING.md`.
   containing the `+ HVG` tag.
 - The boards show a **Submissions count** per model — the most times any one of
   its task results was resubmitted in the board's version — so a task tuned
-  against by repeated resubmission is visible. An account can publish 4
-  submissions in 24 hours, and a file can weigh 500 MB at most.
+  against by repeated resubmission is visible. An account can send 4
+  submissions in 24 hours, under 4 model names a week at most, and a file can
+  weigh 500 MB at most.
 - Submitter contact metadata (HF username, email, paper / model links, notes)
   persists to a separate `submissions.csv` in the same **private** results
   dataset, and never reaches the public leaderboard.
