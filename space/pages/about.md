@@ -70,7 +70,7 @@ Elo orders the rows. Each task family keeps its own column, in its own metric,
 and no column averages across metrics.
 
 **Elo** is pinned to our HVG-1200 log-normalized linear baseline, which sits at
-exactly 1000. It turns every paired repeat into a win, draw, or loss and
+exactly 1,000. It turns every paired repeat into a win, draw, or loss and
 discards the score margin, so a tiny win counts like a large one. A difference
 of only a few Elo points is effectively a tie, not evidence that one
 representation is meaningfully superior. Use mean rank, the family columns, and
