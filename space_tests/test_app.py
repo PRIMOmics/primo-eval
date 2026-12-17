@@ -6,12 +6,14 @@ import importlib
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
 from boards import ALL, build_boards
+from scoring import TaskScore
 from versions import CURRENT
 
 from .conftest import CLOSED, METHOD, REGISTRY
@@ -34,6 +36,20 @@ if previous_gradio is None:
     sys.modules.pop("gradio")
 else:
     sys.modules["gradio"] = previous_gradio
+
+
+UPDATE = datetime(2026, 12, 20, 22, 59, tzinfo=UTC)
+
+
+def _freeze(monkeypatch, moment: datetime) -> None:
+    """Set the clock of the Space to ``moment``."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(app, "datetime", Clock)
 
 
 def _ledger(*rows) -> pd.DataFrame:
@@ -84,6 +100,7 @@ def _evaluate(
     published=None,
     model="eva-rna-v1",
     hvg_fails=False,
+    public_task_ids=lambda token, revision: set(),
 ) -> str:
     def score_all(path, token, modality, representation, reference=None):
         if reference is not None and hvg_fails:
@@ -95,6 +112,7 @@ def _evaluate(
         app, "_results_frame", lambda: published if published is not None else _ledger()
     )
     monkeypatch.setattr(app, "score_all", score_all)
+    monkeypatch.setattr(app, "fetch_public_task_ids", public_task_ids)
     monkeypatch.setattr(app, "fetch_hvg_reference", lambda token: "hvg.parquet")
     monkeypatch.setattr(app, "append_results", append_results)
     monkeypatch.setattr(app, "archive_submission", lambda *args: {})
@@ -114,10 +132,55 @@ def _evaluate(
     )
 
 
-def test_successful_submission_confirms_model_is_on_relevant_boards(monkeypatch):
+def test_a_saved_submission_gives_no_private_score_but_the_next_update(monkeypatch):
+    _freeze(monkeypatch, datetime(2026, 12, 23, 11, 0, tzinfo=UTC))
+
     summary = _evaluate(monkeypatch, lambda rows, token: None)
 
-    assert "eva-rna-v1 is now shown on the relevant boards" in summary
+    assert "**eva-rna-v1** is saved" in summary
+    assert "after the next update, on Sun 27 Dec, 23:59 (Paris time)" in summary
+    assert "Model names used this week: 1 of 4." in summary
+    assert "covered 1/1 datasets" in summary
+    assert "clinical_scores" not in summary
+    assert "0.75" not in summary
+
+
+def test_the_reply_gives_the_scores_of_the_public_tasks_only(monkeypatch):
+    per_task = [
+        TaskScore("t901", "d901", "clinical_scores", "pearson", 0.75, 30),
+        TaskScore("t902", "d901", "endotype", "auroc", 0.91, 30),
+    ]
+
+    summary = _evaluate(
+        monkeypatch,
+        lambda rows, token: None,
+        result={**_result(), "per_task": per_task},
+        public_task_ids=lambda token, revision: {"t901"},
+    )
+
+    assert "**Scores on the public tasks**" in summary
+    assert "- **clinical_scores** (pearson) = 0.750" in summary
+    assert "endotype" not in summary
+    assert "0.910" not in summary
+
+
+def test_the_submission_is_saved_when_the_public_tasks_cannot_be_listed(
+    monkeypatch,
+):
+    persisted = []
+
+    summary = _evaluate(
+        monkeypatch,
+        lambda rows, token: persisted.extend(rows),
+        public_task_ids=_unreachable,
+    )
+
+    assert {row["model_name"] for row in persisted} == {
+        "eva-rna-v1",
+        "eva-rna-v1 + HVG",
+    }
+    assert "public tasks could not be shown (our side)" in summary
+    assert "**eva-rna-v1** is saved" in summary
 
 
 def test_table_sort_prefers_the_numeric_cell_value_over_sd_display_text():
@@ -181,7 +244,7 @@ def test_failed_leaderboard_save_does_not_claim_model_is_visible(monkeypatch):
 
     summary = _evaluate(monkeypatch, fail)
 
-    assert "is now shown on the relevant boards" not in summary
+    assert "is saved" not in summary
     assert "leaderboard was not saved" in summary
 
 
@@ -197,7 +260,7 @@ def test_submission_without_valid_scores_is_not_claimed_or_persisted(monkeypatch
     )
 
     assert persisted == []
-    assert "is now shown on the relevant boards" not in summary
+    assert "is saved" not in summary
     assert "No valid scores were produced" in summary
 
 
@@ -326,6 +389,19 @@ def test_the_pages_are_built_again_only_when_the_results_file_changes(monkeypatc
 
     assert second is first
     assert third is not first
+    assert len(builds) == 2
+
+
+def test_the_pages_are_built_again_when_a_weekly_update_passes(monkeypatch):
+    builds = _counted_builds(monkeypatch, dict(REGISTRY))
+    monkeypatch.setattr(app, "results_hash", lambda token: ("a", "commit-a"))
+    _freeze(monkeypatch, datetime(2026, 12, 20, 22, 58, tzinfo=UTC))
+    before = app._pages(CURRENT)
+    _freeze(monkeypatch, UPDATE)
+    after = app._pages(CURRENT)
+
+    assert after is not before
+    assert after.update == UPDATE
     assert len(builds) == 2
 
 
@@ -469,7 +545,9 @@ def _rendered_models(monkeypatch, scores: dict[str, tuple], views) -> list[set]:
             for task_id, score in zip(registry, task_scores)
         ]
     )
-    pages = app._built_pages((registry, build_boards(registry), df, CURRENT), "a")
+    pages = app._built_pages(
+        (registry, build_boards(registry), df, CURRENT), "a", UPDATE
+    )
     rows = []
     monkeypatch.setattr(
         app,
@@ -479,6 +557,58 @@ def _rendered_models(monkeypatch, scores: dict[str, tuple], views) -> list[set]:
     for view in views:
         app._view_html(pages, *view)
     return rows
+
+
+def _dated_rows(registry: dict, dates: dict[str, str]) -> pd.DataFrame:
+    """One score per registry task for each model, submitted at its date."""
+    return pd.DataFrame(
+        [
+            {
+                "model_name": model,
+                "task_id": task_id,
+                "score": 0.5,
+                "submitted_at": submitted_at,
+                "is_baseline": False,
+            }
+            for model, submitted_at in dates.items()
+            for task_id in registry
+        ]
+    )
+
+
+def test_a_view_hides_the_entries_submitted_after_the_last_update(monkeypatch):
+    registry = dict(REGISTRY)
+    df = _dated_rows(
+        registry,
+        {"shown": "2026-12-20 22:58:00.000000", "hidden": "2026-12-20 22:59:00.000000"},
+    )
+    pages = app._built_pages(
+        (registry, build_boards(registry), df, CURRENT), "a", UPDATE
+    )
+    rows = []
+    monkeypatch.setattr(
+        app,
+        "render_view",
+        lambda board, df, by_id, name: rows.append(set(df["model_name"])) or "view",
+    )
+
+    app._view_html(pages, "bulk-rna", ALL, ALL, "show", "show")
+
+    assert rows == [{"shown"}]
+    assert "<li><b>1</b> models</li>" in pages.hero
+
+
+def test_only_the_current_version_gives_the_next_update():
+    registry = dict(REGISTRY)
+    df = _dated_rows(registry, {"eva": "2026-01-01"})
+    boards = build_boards(registry)
+
+    current = app._built_pages((registry, boards, df, CURRENT), "a", UPDATE)
+    closed = app._built_pages((registry, boards, df, CLOSED), "a", UPDATE)
+
+    assert "next update Sun 27 Dec, 23:59 (Paris time)" in current.hero
+    assert "next update" not in closed.hero
+    assert "Updated 2026-01-01" in closed.hero
 
 
 def test_the_hvg_pill_sets_the_rows_of_the_view(monkeypatch):
@@ -671,7 +801,7 @@ def test_the_warm_up_stops_once_newer_pages_are_kept(monkeypatch):
     _counted_builds(monkeypatch, dict(REGISTRY))
     monkeypatch.setattr(app, "results_hash", lambda token: ("a", "commit-a"))
     pages = app._pages(CURRENT)
-    newer = app._built_pages(pages.state, "b")
+    newer = app._built_pages(pages.state, "b", pages.update)
     rendered = []
 
     def render_view(*args):
@@ -732,7 +862,7 @@ def test_submission_also_saves_its_hvg_concatenation_entry(monkeypatch):
     plain, concatenated = by_name["eva-rna-v1"], by_name["eva-rna-v1 + HVG"]
     for column in ("hf_username", "institution", "submission_id", "submitted_at"):
         assert plain[column] == concatenated[column]
-    assert "So is **eva-rna-v1 + HVG**" in summary
+    assert "So does **eva-rna-v1 + HVG**" in summary
 
 
 def test_hvg_failure_still_saves_the_plain_entry(monkeypatch):
@@ -743,16 +873,16 @@ def test_hvg_failure_still_saves_the_plain_entry(monkeypatch):
     )
 
     assert {row["model_name"] for row in persisted} == {"eva-rna-v1"}
-    assert "eva-rna-v1 is now shown on the relevant boards" in summary
+    assert "**eva-rna-v1** is saved" in summary
+    assert "So does" not in summary
     assert "`eva-rna-v1 + HVG` entry could not be scored" in summary
 
 
-def test_the_hvg_entry_does_not_repeat_the_missing_datasets(monkeypatch):
+def test_the_reply_lists_the_missing_datasets_once(monkeypatch):
     partial = {**_result(), "full_coverage": False, "missing": ["d902"]}
 
     summary = _evaluate(monkeypatch, lambda rows, token: None, result=partial)
 
-    assert "**eva-rna-v1 + HVG**: covered" in summary
     assert summary.count("missing from file: ['d902']") == 1
 
 
@@ -796,13 +926,14 @@ def test_the_interface_builds_as_on_the_space():
     )
 
 
-def test_the_top_bar_links_reload_after_an_evaluation():
-    assert "window.pmReload" in app.TABLE_SORT_JS
+def test_an_evaluation_does_not_reload_the_page():
+    """The new entry shows only after the next weekly update."""
+    assert "pmReload" not in app.TABLE_SORT_JS
     _check_the_space_build(
         "fns = list(demo.fns.values()); "
         "evaluate = next(fn for fn in fns if fn.api_name == 'evaluate'); "
         "after = [fn.js for fn in fns if fn.trigger_after == evaluate._id]; "
-        "assert app.RELOAD_AFTER_EVALUATION_JS in after, after"
+        "assert not any(after), after"
     )
 
 
