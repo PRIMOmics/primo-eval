@@ -95,6 +95,7 @@ from leaderboard import (
 from render import (
     CREDIT,
     PAGE_LOADER_HEAD,
+    STALE_NOTICE,
     VERSION_PARAM,
     cta_html,
     evaluation_confirmation,
@@ -459,6 +460,7 @@ class Pages:
     history: str
     cta: str
     warm_up_started: bool = False
+    stale: bool = False
 
 
 PAGES_BY_VERSION: dict[str, Pages] = {}
@@ -488,7 +490,8 @@ def _pages(version: Version) -> Pages:
     cannot return an older copy. A failed fetch leaves the new pages without a
     registry, and such pages are never kept: the next visit fetches again. If
     the Hub gives no hash, or the new pages have no registry, the pages built
-    last are shown.
+    last are shown. A row without a valid date shows them too, under a notice
+    that the boards are not up to date, until the dates are fixed.
     """
     kept = PAGES_BY_VERSION.get(version.number)
     update = last_update(datetime.now(timezone.utc))
@@ -498,11 +501,25 @@ def _pages(version: Version) -> Pages:
         traceback.print_exc()
         return kept or _built_pages(_page_state(version), "", update)
     if kept is not None and (kept.scores, kept.update) == (scores, update):
+        kept.stale = False
         return kept
-    pages = _built_pages(_page_state(version, commit), scores, update)
+    try:
+        pages = _built_pages(_page_state(version, commit), scores, update)
+    except EvaluatorError:
+        traceback.print_exc()
+        return _stale_pages(kept, version, update)
     if not pages.state[0]:
         return kept or pages
     PAGES_BY_VERSION[version.number] = pages
+    return pages
+
+
+def _stale_pages(kept: Pages | None, version: Version, update: datetime) -> Pages:
+    """The last pages, or empty ones, flagged as not up to date."""
+    pages = kept or _built_pages(
+        ({}, [], pd.DataFrame(columns=RESULT_COLUMNS), version), "", update
+    )
+    pages.stale = True
     return pages
 
 
@@ -962,7 +979,7 @@ def _init(request: gr.Request):
     public = HIDE if params.get("public") == HIDE else SHOW
     page = (
         gr.Tabs(selected=tab),
-        nav_html(tab, version),
+        nav_html(tab, version) + (STALE_NOTICE if pages.stale else ""),
         pages.hero,
         _view_html(pages, modality, area, category, hvg, public),
         gr.Radio(choices=modality_choices(by_id), value=modality),

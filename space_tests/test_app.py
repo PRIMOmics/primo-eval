@@ -612,6 +612,70 @@ def test_only_the_current_version_gives_the_next_update():
     assert "Updated 2026-01-01" in closed.hero
 
 
+def _serve(monkeypatch, registry: dict, hub: SimpleNamespace) -> None:
+    """A Hub that serves ``hub.rows`` under the hash ``hub.hash``, no pages kept."""
+    monkeypatch.setattr(app, "results_hash", lambda token: (hub.hash, "commit"))
+    monkeypatch.setattr(
+        app,
+        "_page_state",
+        lambda version, revision=None: (
+            registry,
+            build_boards(registry),
+            hub.rows,
+            version,
+        ),
+    )
+    monkeypatch.setattr(app, "PAGES_BY_VERSION", {})
+    monkeypatch.setattr(app, "_render_every_view", lambda pages: None)
+    monkeypatch.setattr(app.gr, "Tabs", lambda **kwargs: kwargs, raising=False)
+
+
+def _nav() -> str:
+    """The top bar that a page load gets."""
+    return app._init(SimpleNamespace(query_params={}))[1]
+
+
+def test_a_row_without_a_date_keeps_the_last_pages_under_a_notice(monkeypatch):
+    registry = dict(REGISTRY)
+    good = _dated_rows(registry, {"eva": "2026-12-01 10:00:00.000000"})
+    hub = SimpleNamespace(hash="a", rows=good)
+    _serve(monkeypatch, registry, hub)
+    kept = app._pages(CURRENT)
+
+    hub.hash, hub.rows = "b", good.assign(submitted_at=None)
+
+    assert app._pages(CURRENT) is kept
+    assert app.STALE_NOTICE in _nav()
+
+
+def test_the_notice_leaves_once_the_dates_are_fixed(monkeypatch):
+    registry = dict(REGISTRY)
+    good = _dated_rows(registry, {"eva": "2026-12-01 10:00:00.000000"})
+    hub = SimpleNamespace(hash="a", rows=good)
+    _serve(monkeypatch, registry, hub)
+    kept = app._pages(CURRENT)
+    hub.hash, hub.rows = "b", good.assign(submitted_at=None)
+    app._pages(CURRENT)
+
+    hub.hash, hub.rows = "a", good
+
+    assert app._pages(CURRENT) is kept
+    assert app.STALE_NOTICE not in _nav()
+
+
+def test_a_row_without_a_date_and_no_pages_kept_shows_the_notice(monkeypatch):
+    registry = dict(REGISTRY)
+    hub = SimpleNamespace(hash="b", rows=_dated_rows(registry, {"eva": None}))
+    _serve(monkeypatch, registry, hub)
+
+    pages = app._pages(CURRENT)
+
+    assert pages.stale
+    assert pages.state[0] == {}
+    assert app.PAGES_BY_VERSION == {}
+    assert app.STALE_NOTICE in _nav()
+
+
 def test_the_hvg_pill_sets_the_rows_of_the_view(monkeypatch):
     scores = {"eva": (0.5,) * 5, "eva + HVG": (0.9,) * 5, "foo": (0.7,) * 5}
     views = [("bulk-rna", ALL, ALL, hvg, "show") for hvg in ("show", "best", "hide")]

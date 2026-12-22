@@ -642,6 +642,12 @@ def _model_count(df: pd.DataFrame) -> int:
     )
 
 
+STALE_NOTICE = (
+    '<div class="pm-notice" role="status"><b>The boards are not up to date.</b> '
+    "A problem on our side stops their update for now.</div>"
+)
+
+
 def version_notice(version: Version) -> str:
     """On a closed version, a banner that says so and links to the current one."""
     if version == CURRENT:
