@@ -105,7 +105,7 @@ PAGE_LOADER_HEAD = (
     "html.pm-ready #pm-loader { display: none; }"
     "#pm-loader { position: absolute; top: 186px; left: 0; right: 0; display: flex;"
     " flex-direction: column; align-items: center; gap: 18px; }"
-    "#pm-loader img { display: block; width: 56px; height: 56px; }"
+    "#pm-loader img { display: block; width: auto; height: 56px; }"
     "#pm-loader .pm-spinner { width: 28px; height: 28px;"
     " animation: pm-loader-spin .8s linear infinite; }"
     "#pm-loader circle, #pm-loader path { fill: none; stroke-width: 3; }"
@@ -186,7 +186,7 @@ def _fmt_value(value, is_score: bool) -> str | None:
     if isinstance(value, str):
         return value
     if isinstance(value, numbers.Integral):
-        return str(int(value))
+        return f"{int(value):,}"
     if isinstance(value, numbers.Real):
         if not math.isfinite(float(value)):
             return None
@@ -485,7 +485,7 @@ LEDE = (
 )
 RANKED_NOTE = (
     '<p class="pm-note">Models are ranked by Elo over the tasks of the view, '
-    f"anchored on the <code>{ELO_ANCHOR_MODEL}</code> baseline at 1000. Only models "
+    f"anchored on the <code>{ELO_ANCHOR_MODEL}</code> baseline at 1,000. Only models "
     "that covered every task scored by this baseline are ranked. Task columns show "
     "the mean score, each in its own metric. <code>+ HVG</code> rows concatenate a "
     "model with the baseline's features. The Baseline tag marks methods with nothing "
@@ -508,7 +508,7 @@ NOT_SCORES = frozenset({"Rank", "Submissions count"})
 RANKED_LABELS = {"Submissions count": "Subm."}
 RANKED_NOTES = {"Model": "paper linked when given"}
 RANKED_HINTS = {
-    "Elo": f"The {ELO_ANCHOR_MODEL} baseline sits at 1000.",
+    "Elo": f"The {ELO_ANCHOR_MODEL} baseline sits at 1,000.",
     "Mean rank": "Lower is better.",
     "Submissions count": (
         "Submissions: the most times one task of this model was submitted. "
@@ -705,7 +705,7 @@ def nav_html(active_tab: str, version: Version = CURRENT) -> str:
     return (
         '<header class="pm-nav"><a class="pm-logo" target="_self" '
         f'href="{_href("tab=leaderboard", version)}" aria-label="PRIMO leaderboard">'
-        f'<img src="{MARK_SRC}" alt="">'
+        f'<img src="{MARK_SRC}" alt="" width="80" height="92">'
         "<b>PRIMO</b></a>"
         '<div class="pm-nav-right">'
         f'<nav class="pm-nav-links" aria-label="Main">{"".join(links)}</nav>'

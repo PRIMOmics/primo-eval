@@ -427,6 +427,19 @@ def test_the_submissions_header_says_how_the_count_works(registry, results):
     assert 'title="Sort by Subm. Submissions:' in ranked
 
 
+def test_elo_shows_a_thousands_separator(registry, flagged_results):
+    df = flagged_results(
+        *[(ELO_ANCHOR_MODEL, tid, 0.5, "2026-01-01", True) for tid in registry],
+        *[("eva", tid, 0.9, "2026-01-01", False) for tid in registry],
+    )
+
+    ranked = _ranked(_view(registry, df))
+
+    assert ">1,000</td>" in ranked
+    assert "baseline at 1,000" in ranked
+    assert "baseline sits at 1,000" in ranked
+
+
 # --------------------------------------------------------- the toggle pills
 def test_hvg_entry_shows_its_parent_name_with_an_hvg_chip(registry, flagged_results):
     df = flagged_results(
@@ -625,6 +638,12 @@ def test_tasks_page_shows_biology_but_never_an_accession(registry):
     assert not re.search(r"GSE\d+|E-MTAB-\d+", html)
 
 
+def test_tasks_page_shows_a_thousands_separator(registry):
+    registry["t901"]["n_samples"] = 1098
+
+    assert ">1,098</td>" in render_tasks(registry)
+
+
 def test_tasks_page_escapes_registry_text(registry):
     registry["t904"]["diseases"] = ['<img src=x onerror="alert(1)">']
     html = render_tasks(registry)
@@ -696,6 +715,19 @@ def test_a_closed_version_keeps_every_top_bar_link_on_it_but_submit(monkeypatch)
     assert 'href="?tab=submit"' in html
 
 
+def test_the_logo_keeps_its_own_proportions():
+    css = Path(render.__file__).with_name("primo.css").read_text()
+
+    assert "#pm-site .pm-logo img { width: auto; height: 34px;" in css
+    assert "#pm-loader img { display: block; width: auto; height: 56px; }" in (
+        render.PAGE_LOADER_HEAD
+    )
+
+
+def test_the_top_bar_keeps_the_room_of_the_logo_before_it_loads():
+    assert 'alt="" width="80" height="92">' in nav_html("leaderboard")
+
+
 def test_the_hero_names_the_version_on_screen(boards, results, monkeypatch):
     monkeypatch.setattr(render, "VERSIONS", [CURRENT, CLOSED])
 
@@ -756,6 +788,16 @@ def test_a_rank_citation_gives_the_day_of_the_last_update(results):
     html = history_html(results(), CURRENT, update)
 
     assert f"PRIMO leaderboard v{CURRENT.number}, 2026-12-20, {SPACE_URL}" in html
+
+
+def test_the_release_notes_keep_the_coral_bar_inside_their_round_corners():
+    """Clip, not hidden: a hidden list can get narrower than its content."""
+    css = Path(render.__file__).with_name("primo.css").read_text()
+
+    rule = re.search(r"#pm-site \.pm-history ol \{[^}]*\}", css)[0]
+
+    assert "border-radius" in rule
+    assert "overflow: clip" in rule
 
 
 def test_a_rank_citation_skips_the_date_of_a_board_without_results(results):
