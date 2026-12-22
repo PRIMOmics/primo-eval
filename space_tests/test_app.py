@@ -576,14 +576,15 @@ def _dated_rows(registry: dict, dates: dict[str, str]) -> pd.DataFrame:
     )
 
 
-def test_a_view_hides_the_entries_submitted_after_the_last_update(monkeypatch):
+@pytest.mark.parametrize("version", [CURRENT, CLOSED], ids=["current", "closed"])
+def test_a_view_hides_the_entries_submitted_after_the_last_update(monkeypatch, version):
     registry = dict(REGISTRY)
     df = _dated_rows(
         registry,
         {"shown": "2026-12-20 22:58:00.000000", "hidden": "2026-12-20 22:59:00.000000"},
     )
     pages = app._built_pages(
-        (registry, build_boards(registry), df, CURRENT), "a", UPDATE
+        (registry, build_boards(registry), df, version), "a", UPDATE
     )
     rows = []
     monkeypatch.setattr(
