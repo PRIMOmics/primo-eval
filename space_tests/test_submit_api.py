@@ -27,6 +27,7 @@ from submit_api import (
     SUBMITTED_AT,
     route,
 )
+from weekly import NAMES_PER_WEEK
 
 from .conftest import METHOD
 
@@ -35,6 +36,12 @@ ALICE = "hf_alice_secret_901"
 BOB = "hf_bob_secret_902"
 SPACE_TOKEN = "hf_space_secret_909"
 ACCOUNTS = {ALICE: "alice", BOB: "bob"}
+MONDAY = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+TUESDAY = datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
+WEDNESDAY = datetime(2026, 12, 23, 11, 0, tzinfo=UTC)
+TODAY = "2026-12-23 10:00:00.000000"
+THIS_WEEK = "2026-12-21 09:00:00.000000"
+LAST_WEEK = "2026-12-20 22:58:00.000000"
 UPLOAD = {"path": "upload/submission.parquet", "meta": {"_type": FILE_DATA}}
 FIELDS = {
     "submission_path": UPLOAD,
@@ -87,6 +94,10 @@ def _row(model, owner, submission_id, submitted_at, is_baseline=False) -> dict:
     }
 
 
+def _names(names, submitted_at, owner="alice") -> list[dict]:
+    return [_row(name, owner, f"s-{name}", submitted_at) for name in names]
+
+
 def _result() -> dict:
     return {
         "n_datasets_scored": 1,
@@ -105,7 +116,7 @@ def _result() -> dict:
 
 @pytest.fixture
 def space(monkeypatch):
-    """The Space on a fake Hub, which records what a submission would save."""
+    """The Space on a fake Hub, which records what a submission saves and reads it."""
     saved = SimpleNamespace(
         ledger=pd.DataFrame([_row("other-901", "carol", "s-0", "2026-01-01")]),
         whoami=[],
@@ -133,8 +144,15 @@ def space(monkeypatch):
         return _result()
 
     monkeypatch.setattr(huggingface_hub, "HfApi", Api)
-    monkeypatch.setattr(app, "_results_frame", lambda: saved.ledger)
+
+    def results_frame():
+        if not saved.rows:
+            return saved.ledger
+        return pd.concat([saved.ledger, pd.DataFrame(saved.rows)], ignore_index=True)
+
+    monkeypatch.setattr(app, "_results_frame", results_frame)
     monkeypatch.setattr(app, "score_all", score_all)
+    monkeypatch.setattr(app, "fetch_public_task_ids", lambda token, revision: set())
     monkeypatch.setattr(app, "fetch_hvg_reference", lambda token: "hvg.parquet")
     monkeypatch.setattr(
         app, "archive_submission", lambda *args: saved.archived.append(args)
@@ -146,6 +164,30 @@ def space(monkeypatch):
         app, "append_submission", lambda meta, token: saved.meta.append(meta)
     )
     return saved
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The clock of the Space: a Wednesday after the Sunday update, until moved."""
+    moment = SimpleNamespace(now=WEDNESDAY)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.now.astimezone(tz)
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    return moment
+
+
+def _send(path: str, fields: dict) -> str:
+    """Send ``fields`` through the web form or the ``/submit`` endpoint."""
+    if path == "endpoint":
+        return route(app.run_submission)(**fields)["message"]
+    form = {name: value for name, value in fields.items() if name != "token"}
+    form["submission_path"] = fields["submission_path"]["path"]
+    profile = SimpleNamespace(username=ACCOUNTS[fields["token"]])
+    return app.evaluate(**form, profile=profile)
 
 
 def test_the_endpoint_takes_exactly_the_fields_of_primo_submit(space):
@@ -307,6 +349,155 @@ def test_an_account_publishes_a_few_submissions_per_day(space, published_today, 
 
 
 @pytest.mark.parametrize(
+    ("used", "status"), [(NAMES_PER_WEEK - 1, PUBLISHED), (NAMES_PER_WEEK, REFUSED)]
+)
+def test_an_account_submits_under_a_few_names_a_week(space, clock, used, status):
+    names = [f"model-9{index + 10}" for index in range(used)]
+    space.ledger = pd.DataFrame(
+        _names(names, THIS_WEEK) + _names(["model-999"], THIS_WEEK, "bob")
+    )
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert reply["status"] == status
+    if status == PUBLISHED:
+        assert (
+            f"used this week: {NAMES_PER_WEEK} of {NAMES_PER_WEEK}." in reply["message"]
+        )
+    else:
+        assert f"{NAMES_PER_WEEK} model names a week" in reply["message"]
+        assert "`model-910`" in reply["message"]
+        assert "Sun 27 Dec, 23:59 (Paris time)" in reply["message"]
+        assert space.scored == []
+
+
+def test_a_name_used_this_week_is_free_to_resubmit(space, clock):
+    names = ["model-901", "model-910", "model-911", "model-912"]
+    space.ledger = pd.DataFrame(_names(names, THIS_WEEK))
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert reply["status"] == PUBLISHED
+    assert f"used this week: {NAMES_PER_WEEK} of {NAMES_PER_WEEK}." in reply["message"]
+
+
+def test_a_name_from_an_earlier_week_counts_again(space, clock):
+    names = [f"model-9{index + 10}" for index in range(NAMES_PER_WEEK)]
+    space.ledger = pd.DataFrame(
+        _names(["model-901"], LAST_WEEK) + _names(names, THIS_WEEK)
+    )
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert reply["status"] == REFUSED
+
+
+@pytest.mark.parametrize(
+    ("submitted_at", "status"), [(LAST_WEEK, PUBLISHED), (THIS_WEEK, REFUSED)]
+)
+def test_the_names_count_from_the_sunday_update(space, clock, submitted_at, status):
+    names = [f"model-9{index + 10}" for index in range(NAMES_PER_WEEK)]
+    space.ledger = pd.DataFrame(_names(names, submitted_at))
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert reply["status"] == status
+
+
+def test_hvg_entries_and_baselines_do_not_count_as_names(space, clock):
+    names = [f"model-9{index + 10}" for index in range(NAMES_PER_WEEK - 1)]
+    twins = [f"{name} + HVG" for name in names]
+    rows = _names(names, THIS_WEEK) + _names(twins, THIS_WEEK)
+    rows.append(_row("HVG-1200-genes", "alice", "", THIS_WEEK, is_baseline=True))
+    space.ledger = pd.DataFrame(rows)
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert reply["status"] == PUBLISHED
+
+
+def test_a_submission_is_dated_when_its_checks_run(space, clock, monkeypatch):
+    """A scoring that ends after the update keeps the week in which it started.
+
+    The entry then shows at once, and the reply counts the names of the new week.
+    """
+    names = [f"model-9{index + 10}" for index in range(NAMES_PER_WEEK - 1)]
+    space.ledger = pd.DataFrame(_names(names, "2026-12-18 09:00:00.000000"))
+    clock.now = datetime(2026, 12, 20, 22, 55, tzinfo=UTC)
+
+    def score_all(path, token, modality, representation, reference=None):
+        clock.now = datetime(2026, 12, 20, 23, 5, tzinfo=UTC)
+        return _result()
+
+    monkeypatch.setattr(app, "score_all", score_all)
+
+    reply = route(app.run_submission)(**FIELDS)
+
+    assert {row["submitted_at"] for row in space.rows} == {"2026-12-20 22:55:00.000000"}
+    assert "it already shows on the relevant boards" in reply["message"]
+    assert "after the next update" not in reply["message"]
+    assert f"used this week: 0 of {NAMES_PER_WEEK}." in reply["message"]
+
+
+@pytest.mark.parametrize("path", ["form", "endpoint"])
+@pytest.mark.parametrize(
+    ("submitted_at", "names", "refusal"),
+    [
+        (
+            TODAY,
+            ["model-901"] * SUBMISSIONS_PER_DAY,
+            f"{SUBMISSIONS_PER_DAY} submissions in 24 hours",
+        ),
+        (
+            THIS_WEEK,
+            [f"model-9{index + 10}" for index in range(NAMES_PER_WEEK)],
+            f"{NAMES_PER_WEEK} model names a week",
+        ),
+    ],
+    ids=["day", "week"],
+)
+def test_the_form_and_the_endpoint_apply_the_same_limits(
+    space, clock, path, submitted_at, names, refusal
+):
+    space.ledger = pd.DataFrame(
+        [
+            _row(name, "alice", f"s-{index}", submitted_at)
+            for index, name in enumerate(names)
+        ]
+    )
+
+    message = _send(path, FIELDS)
+
+    assert refusal in message
+    assert space.scored == []
+
+
+def test_the_form_and_the_endpoint_add_up_to_one_daily_count(space, clock):
+    paths = [("form", "endpoint")[index % 2] for index in range(SUBMISSIONS_PER_DAY)]
+    for path in paths:
+        assert "is saved" in _send(path, FIELDS)
+
+    for path in ("form", "endpoint"):
+        assert f"{SUBMISSIONS_PER_DAY} submissions in 24 hours" in _send(path, FIELDS)
+
+
+def test_the_form_and_the_endpoint_add_up_to_one_weekly_count(space, clock):
+    for moment, path, name in [
+        (MONDAY, "form", "model-910"),
+        (MONDAY, "endpoint", "model-911"),
+        (TUESDAY, "form", "model-912"),
+        (TUESDAY, "endpoint", "model-913"),
+    ]:
+        clock.now = moment
+        assert "is saved" in _send(path, {**FIELDS, "model_name": name})
+    clock.now = WEDNESDAY
+
+    for path in ("form", "endpoint"):
+        assert f"{NAMES_PER_WEEK} model names a week" in _send(path, FIELDS)
+        assert "is saved" in _send(path, {**FIELDS, "model_name": "model-910"})
+
+
+@pytest.mark.parametrize(
     ("field", "value", "refusal"),
     [
         ("institution", " ", "Please enter your institution"),
@@ -343,9 +534,11 @@ def test_primo_submit_knows_the_minimum_lengths_of_the_space():
 
 
 def test_the_submit_page_gives_the_limits():
-    page = app._page_text("submit")
+    page = " ".join(app._page_text("submit").split())
 
     assert f"{SUBMISSIONS_PER_DAY} submissions in 24 hours" in page
+    assert f"{NAMES_PER_WEEK} model names a week" in page
+    assert "once a week, on Sunday at 23:59 (Paris time)" in page
     assert f"{MAX_FILE_SIZE // 1_000_000} MB" in page
 
 

@@ -8,6 +8,7 @@ value, provenance never leaks, and public submission credits are safely escaped.
 
 import re
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -772,6 +773,23 @@ def test_the_release_notes_link_every_other_version_to_its_board(results, monkey
     assert 'href="?tab=leaderboard">View this board' in on_closed
 
 
+def test_the_hero_gives_the_last_and_the_next_weekly_update(boards, results):
+    update = datetime(2026, 12, 20, 22, 59, tzinfo=UTC)
+
+    html = hero_html(boards, results(), CURRENT, update)
+
+    stamp = "Updated Sun 20 Dec · next update Sun 27 Dec, 23:59 (Paris time)"
+    assert f'<span class="pm-updated">{stamp}</span>' in html
+
+
+def test_a_rank_citation_gives_the_day_of_the_last_update(results):
+    update = datetime(2026, 12, 20, 22, 59, tzinfo=UTC)
+
+    html = history_html(results(), CURRENT, update)
+
+    assert f"PRIMO leaderboard v{CURRENT.number}, 2026-12-20, {SPACE_URL}" in html
+
+
 def test_the_release_notes_keep_the_coral_bar_inside_their_round_corners():
     """Clip, not hidden: a hidden list can get narrower than its content."""
     css = Path(render.__file__).with_name("primo.css").read_text()
@@ -830,7 +848,7 @@ def test_evaluation_confirmation_requires_an_explicit_choice():
     assert 'value="cancel"' in html
     assert 'value="confirm"' in html
     assert "Evaluate and submit this model?" in html
-    assert "update the public leaderboards" in html
+    assert "shows on the public leaderboards after their next weekly update" in html
 
 
 def test_both_windows_open_in_the_middle_of_the_screen():

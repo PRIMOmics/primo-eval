@@ -19,7 +19,7 @@ python quickstart.py --modality bulk-rna --out submission.parquet
 1. **Choose one modality** → use the selector in the form. The quickstart
    downloads only its datasets from [PRIMOmics/primo](https://huggingface.co/datasets/PRIMOmics/primo).
 2. **Embed that modality** → build **one** file: `dataset_id`, `sample_id`, then one column per embedding dim (`e0`, `e1`, …). CSV / TSV / Parquet, or NPZ.
-3. **Sign in, fill the form, and hit Evaluate.** Give your institution (or Independent) and describe your method. Check **Submitted by the model's authors** when applicable, and provide a paper link to make the model name clickable. A fixed task probe scores each task (AUROC, Pearson or centered Spearman), reported per task category in its native metric.
+3. **Sign in, fill the form, and hit Evaluate.** Give your institution (or Independent) and describe your method. Check **Submitted by the model's authors** when applicable, and provide a paper link to make the model name clickable. A fixed task probe scores each task (AUROC, Pearson or centered Spearman). Your scores show on the leaderboard after its next weekly update, on Sunday at 23:59 (Paris time).
 
 ### Or with the command line
 
@@ -41,7 +41,14 @@ exactly one embedding per unique `sample_id`; the submission schema is unchanged
 
 ### Good to know
 
-**Limits.** An account can publish 4 submissions in 24 hours. A submission file
+**Weekly updates.** The Space scores and checks your file at once, but its reply
+gives only your scores on the public tasks. The leaderboard shows new results once
+a week, on Sunday at 23:59 (Paris time). To check a file before you send it, run
+`primo evaluate`: it scores the public tasks on your computer.
+
+**Limits.** An account can send 4 submissions in 24 hours, under 4 model names a
+week at most, through this form and `primo submit` together. A name you already
+used this week does not count again, so you can fix a mistake. A submission file
 can weigh 500 MB at most.
 
 **Rules.** The leaderboard evaluates the representations of a model. The

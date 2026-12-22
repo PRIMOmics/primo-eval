@@ -232,14 +232,17 @@ the file is still the one that the leaderboard scores. If a dataset changed, dow
 it again (step 3), then embed it again. `--dry-run` runs every
 check and sends nothing. Without it, the command sends the file to the
 [leaderboard Space](https://huggingface.co/spaces/PRIMOmics/primo-eval), which scores
-every task, the private ones included, and publishes the scores. Scoring takes a few
-minutes. The Space reads your Hugging Face token only to know who submits, and
-never stores it: a model name stays with the account that first used it. An
-account can publish 4 submissions in 24 hours, and a file can weigh 500 MB at
-most. Give your lab in `--institution` (or Independent), and describe your method
-in `--notes`, in 50 characters or more: the model, its training data, and any PRIMO
-data it saw. `--authors`, `--paper-link` and `--hf-model` fill the other fields of
-the web form.
+every task, the private ones included. Scoring takes a few minutes. The reply gives
+only the scores of the public tasks: all the scores show on the leaderboard after
+its next weekly update, on Sunday at 23:59 (Paris time). The Space reads your
+Hugging Face token only to know who submits, and never stores it: a model name
+stays with the account that first used it. An account can send 4 submissions in 24
+hours, under 4 model names a week
+at most: `primo submit` and the web form count together. A file can weigh 500 MB at
+most. Give your lab in `--institution` (or Independent), and describe your method in
+`--notes`, in 50 characters or more: the model, its training data, and any PRIMO data
+it saw. `--authors`, `--paper-link` and `--hf-model` fill the other fields of the web
+form.
 
 #### 🌐 In the browser
 
@@ -247,8 +250,9 @@ Open the
 [**Submit** tab](https://huggingface.co/spaces/PRIMOmics/primo-eval?tab=submit) of the
 leaderboard Space, and sign in with Hugging Face. Choose the modality, enter a model
 name, your institution, a contact email and your method, and upload the file. The
-other fields are optional. Then click **Evaluate**: after a few minutes, your scores
-show on the boards.
+other fields are optional. Then click **Evaluate**: after a few minutes, the Space
+confirms your submission and gives your scores on the public tasks. All your scores
+show on the boards after their next weekly update, on Sunday at 23:59 (Paris time).
 
 The Submit tab gives the rules that you accept when you submit. It also explains
 partial submissions, new submissions under the same name, and the `+ HVG` entry

@@ -55,6 +55,7 @@ import io
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
 
@@ -194,6 +195,27 @@ def owner_of(df: pd.DataFrame, model: str) -> str:
         (claimed[MODEL_NAME] == model) & ~claimed[IS_BASELINE] & (claimed[OWNER] != "")
     ]
     return "" if rows.empty else str(rows.iloc[-1][OWNER])
+
+
+def submitted_times(df: pd.DataFrame) -> pd.Series:
+    """The ``submitted_at`` of each row in UTC; a missing or invalid date raises."""
+    times = pd.to_datetime(
+        df["submitted_at"], utc=True, format="ISO8601", errors="coerce"
+    )
+    missing = int(times.isna().sum())
+    if missing:
+        raise EvaluatorError(
+            f"{RESULTS_FILE}: no valid submitted_at on {missing} of {len(times)} rows"
+        )
+    return times
+
+
+def account_rows(df: pd.DataFrame, owner: str, since: datetime) -> pd.DataFrame:
+    """The rows ``owner`` submitted from ``since`` on, without our baselines."""
+    rows = with_submission_id(with_owner(with_baseline_flag(df)))
+    return rows[
+        (rows[OWNER] == owner) & ~rows[IS_BASELINE] & (submitted_times(rows) >= since)
+    ]
 
 
 def display_name(model: str, is_baseline: bool) -> str:

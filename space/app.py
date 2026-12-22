@@ -7,8 +7,7 @@ I add it?"), Method ("can I trust this?"). Every page is addressable --
 ``?tab=contribute`` opens a tab and ``?modality=bulk-rna&area=oncology&task=all``
 a view; old ``?board=<slug>`` links still open their view. The tab strip is
 hidden in CSS; the top bar is the navigation. Its links switch the page in the
-browser, with no reload and no fetch. A link to another board version reloads, and
-so does every link after an evaluation, so the new model shows on the leaderboard.
+browser, with no reload and no fetch. A link to another board version reloads.
 ``&version=<number>`` shows a closed board version, read-only: its registry at
 its pinned commits and the rows it scored. Submit always shows the current one.
 
@@ -18,7 +17,9 @@ several hidden targets). Results roll up into boards -- the whole modality, one
 therapeutic area, one task family -- and each board ranks the models that
 covered every task our baseline scored, one column per category in its native
 metric (AUROC, Pearson, or centered Spearman). The rows are ordered by Elo; no
-column averages across metrics.
+column averages across metrics. A submission is scored at once, but its reply
+gives only its scores on the public tasks: the boards show it after the next
+weekly update, on Sunday at 23:59, Paris time (``weekly.py``).
 
 Disclosure policy -- what the public pages may show:
   per task   disease, tissue, area, modality, what is predicted, class names, n, metric
@@ -39,14 +40,15 @@ the traceback rather than blaming the submission.
 
 The Space keeps the pages it builds in memory: the registry, the boards, the
 persisted results and their HTML. A page load asks the Hub only for the hash of
-the results file, and builds the pages again when it changed. Each view is
-rendered once per results file, for a page load or a click on a pill, with no
-reload and no new fetch. After the first page load of new pages, a background
-thread renders every view, so a click on a pill finds its view ready. A click is
-one direct request, not a job in the queue. The pills share one event: a click
-made while another one runs waits, and only the last waiting click runs. The page
-HTML carries one loader, so the loader is the first and only thing a visitor sees
-until the first page load has filled the pages.
+the results file, and builds the pages again when it changed or when a weekly
+update passed. Each view is rendered once per build of the pages, for a page
+load or a click on a pill, with no reload and no new fetch. After the first page
+load of new pages, a background thread renders every view, so a click on a pill
+finds its view ready. A click is one direct request, not a job in the queue. The
+pills share one event: a click made while another one runs waits, and only the
+last waiting click runs. The page HTML carries one loader, so the loader is the
+first and only thing a visitor sees until the first page load has filled the
+pages.
 """
 
 import os
@@ -93,6 +95,7 @@ from leaderboard import (
 from render import (
     CREDIT,
     PAGE_LOADER_HEAD,
+    STALE_NOTICE,
     VERSION_PARAM,
     cta_html,
     evaluation_confirmation,
@@ -125,6 +128,7 @@ from results import (
     version_rows,
     without_hvg,
 )
+from scoring import category_means
 from starlette.middleware import Middleware
 from submit_api import (
     ERROR,
@@ -141,6 +145,14 @@ from submit_api import (
     route,
 )
 from versions import CURRENT, VERSIONS, Version
+from weekly import (
+    NAMES_PER_WEEK,
+    last_update,
+    names_this_week,
+    next_update,
+    shown_rows,
+    update_label,
+)
 
 HERE = Path(__file__).parent
 PAGES_DIR = HERE / "pages"
@@ -196,7 +208,6 @@ VIEW_URL_JS = """
   window.history.replaceState(null, "", url);
 }
 """
-RELOAD_AFTER_EVALUATION_JS = "() => { window.pmReload = true; }"
 PAGE_READY_JS = """
 () => {
   const show = () => document.querySelector("#pm-site .pm-nav")
@@ -343,7 +354,7 @@ TABLE_SORT_JS = """
   };
   document.addEventListener("click", (event) => {
     const link = event.target.closest('a[target="_self"][href^="?"]');
-    if (!link || window.pmReload || event.button !== 0) return;
+    if (!link || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = new URL(link.href);
     const url = new URL(window.location.href);
@@ -358,10 +369,6 @@ TABLE_SORT_JS = """
     window.scrollTo(0, 0);
   });
   window.addEventListener("popstate", () => {
-    if (window.pmReload) {
-      window.location.reload();
-      return;
-    }
     const tab = new URL(window.location.href).searchParams.get("tab");
     showTab(tab) || showTab("leaderboard");
   });
@@ -442,9 +449,10 @@ def _about_text(by_id: dict[str, dict]) -> str:
 
 @dataclass(eq=False)
 class Pages:
-    """The pages built from one state of the results file, kept between visits."""
+    """The pages of one results file and one weekly update, kept between visits."""
 
     scores: str
+    update: datetime
     state: PageState
     hero: str
     tasks: str
@@ -452,78 +460,115 @@ class Pages:
     history: str
     cta: str
     warm_up_started: bool = False
+    stale: bool = False
 
 
 PAGES_BY_VERSION: dict[str, Pages] = {}
 
 
-def _built_pages(state: PageState, scores: str) -> Pages:
-    """Render the HTML that the query does not change, once per state."""
-    by_id, boards, df, version = state
+def _built_pages(state: PageState, scores: str, update: datetime) -> Pages:
+    """Render the HTML that the query does not change, as shown at ``update``."""
+    by_id, boards, rows, version = state
+    df = shown_rows(rows, update)
+    stamp = update if version == CURRENT else None
     return Pages(
         scores=scores,
-        state=state,
-        hero=hero_html(boards, df, version),
+        update=update,
+        state=(by_id, boards, df, version),
+        hero=hero_html(boards, df, version, stamp),
         tasks=render_tasks(by_id),
         about=_about_text(by_id),
-        history=history_html(df, version),
+        history=history_html(df, version, stamp),
         cta=cta_html(boards, version),
     )
 
 
 def _pages(version: Version) -> Pages:
-    """The pages of ``version``, built again only when the results file changed.
+    """The pages of ``version``, built again on new results or a new weekly update.
 
     The results are read at the commit of their hash, so a failed download
     cannot return an older copy. A failed fetch leaves the new pages without a
     registry, and such pages are never kept: the next visit fetches again. If
     the Hub gives no hash, or the new pages have no registry, the pages built
-    last are shown.
+    last are shown. A row without a valid date shows them too, under a notice
+    that the boards are not up to date, until the dates are fixed.
     """
     kept = PAGES_BY_VERSION.get(version.number)
+    update = last_update(datetime.now(timezone.utc))
     try:
         scores, commit = results_hash(TOKEN)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
-        return kept or _built_pages(_page_state(version), "")
-    if kept is not None and kept.scores == scores:
+        return kept or _built_pages(_page_state(version), "", update)
+    if kept is not None and (kept.scores, kept.update) == (scores, update):
+        kept.stale = False
         return kept
-    pages = _built_pages(_page_state(version, commit), scores)
+    try:
+        pages = _built_pages(_page_state(version, commit), scores, update)
+    except EvaluatorError:
+        traceback.print_exc()
+        return _stale_pages(kept, version, update)
     if not pages.state[0]:
         return kept or pages
     PAGES_BY_VERSION[version.number] = pages
     return pages
 
 
-def _summary(result: dict, model_name: str, *, list_missing: bool = True) -> str:
+def _stale_pages(kept: Pages | None, version: Version, update: datetime) -> Pages:
+    """The last pages, or empty ones, flagged as not up to date."""
+    pages = kept or _built_pages(
+        ({}, [], pd.DataFrame(columns=RESULT_COLUMNS), version), "", update
+    )
+    pages.stale = True
+    return pages
+
+
+def _summary(result: dict, model_name: str) -> str:
+    """The coverage of a scored submission, without its scores."""
     lines = [
         f"**{model_name}**: covered {result['n_datasets_scored']}/"
         f"{result['n_datasets_total']} datasets",
-        "",
     ]
-    for category, stats in sorted(result["categories"].items()):
-        lines.append(f"- **{category}** ({stats['metric']}) = {stats['mean']:.3f}")
     if result["full_coverage"]:
-        lines.append("\n✅ **full coverage.** You are ranked on every board.")
+        lines.append("\n✅ **full coverage.** You will be ranked on every board.")
     else:
         lines.append(
-            "\n⚠️ **partial coverage.** You are ranked on the boards whose scored "
-            "tasks you covered in full, and your scores always appear in each "
+            "\n⚠️ **partial coverage.** You will be ranked on the boards whose "
+            "scored tasks you covered in full, and your scores will appear in each "
             "board's **per-task** table."
         )
-        if result["missing"] and list_missing:
+        if result["missing"]:
             lines.append(f"- missing from file: {result['missing']}")
         if result["incomplete"]:
             lines.append(f"- could not score: {result['incomplete']}")
     return "\n".join(lines)
 
 
+def _public_summary(result: dict) -> str:
+    """The category means of the public tasks a submission covered, if any."""
+    try:
+        public = fetch_public_task_ids(TOKEN, CURRENT.data)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return "\n\n⚠️ The scores of the public tasks could not be shown (our side)."
+    scores = [
+        score for score in result["per_task"] if _norm_id(score.task_id) in public
+    ]
+    lines = [
+        f"- **{category}** ({stats['metric']}) = {stats['mean']:.3f}"
+        for category, stats in sorted(category_means(scores).items())
+    ]
+    if not lines:
+        return ""
+    return "\n\n**Scores on the public tasks**\n\n" + "\n".join(lines)
+
+
 def _results_frame() -> pd.DataFrame:
-    """Every published row, or an empty frame if the fetch fails.
+    """Every saved row, shown on the boards or not, or an empty frame on failure.
 
     A Hugging Face hiccup must not block a submission, so an empty frame leaves
     the name free rather than raising: fail-open on the ownership check and
-    on the limit of submissions per day.
+    on the limits of submissions.
     """
     try:
         return read_results(TOKEN)
@@ -571,7 +616,8 @@ def run_submission(
     """Check, score and save one submission, for the web form and ``/submit``.
 
     The reply holds the ``status``, ``message`` and ``submission_id`` that
-    ``primo submit`` reads.
+    ``primo submit`` reads. A submission is dated when its checks run, before
+    scoring, so its limits, its week and its saved rows all use one time.
     """
 
     def _refuse(message: str) -> dict:
@@ -621,13 +667,19 @@ def run_submission(
             "Resubmission of the same model is allowed only from the same HF account. "
             "Please pick another name."
         )
-    if (
-        recent_submissions(published, username, datetime.now(timezone.utc))
-        >= SUBMISSIONS_PER_DAY
-    ):
+    now = datetime.now(timezone.utc)
+    if recent_submissions(published, username, now) >= SUBMISSIONS_PER_DAY:
         return _refuse(
-            f"An account can publish {SUBMISSIONS_PER_DAY} submissions in 24 "
+            f"An account can send {SUBMISSIONS_PER_DAY} submissions in 24 "
             "hours. Please try again later."
+        )
+    used = names_this_week(published, username, now)
+    if model not in used and len(used) >= NAMES_PER_WEEK:
+        listed = ", ".join(f"`{name}`" for name in used)
+        return _refuse(
+            f"An account can submit under {NAMES_PER_WEEK} model names a week. "
+            f"This week, you used {listed}. Resubmit under one of them, or wait "
+            f"for the next board update, on {update_label(next_update(now))}."
         )
     try:
         result = score_all(
@@ -646,8 +698,7 @@ def run_submission(
         traceback.print_exc()
         return reply(ERROR, f"⚠️ Unexpected evaluation error (our side): {error}")
 
-    summary = _summary(result, model)
-    now = datetime.now(timezone.utc)
+    summary = _summary(result, model) + _public_summary(result)
     submitted_at = now.strftime(SUBMITTED_AT)
     submission_id = f"{now.strftime('%Y%m%dT%H%M%S.%fZ')}-{uuid4().hex}"
     credits = {
@@ -672,8 +723,6 @@ def run_submission(
             hvg_name(model), hvg_result, submitted_at, submission_id, credits
         )
     )
-    if hvg_result is not None:
-        summary += "\n\n" + _summary(hvg_result, hvg_name(model), list_missing=False)
     if not hvg_rows:
         summary += (
             f"\n\n⚠️ The `{hvg_name(model)}` entry could not be scored (our side), "
@@ -712,9 +761,23 @@ def run_submission(
         summary += f"\n\n⚠️ archived, but the leaderboard was not saved: {error}"
         return reply(ERROR, summary, submission_id)
 
-    summary += f"\n\n✅ **{model} is now shown on the relevant boards.**"
+    update = next_update(now)
+    saved = datetime.now(timezone.utc)
+    if saved < update:
+        names = used if model in used else [*used, model]
+        summary += (
+            f"\n\n✅ **{model}** is saved. It shows on the relevant boards after "
+            f"the next update, on {update_label(update)}."
+        )
+    else:
+        names = names_this_week(published, username, saved)
+        summary += (
+            f"\n\n✅ **{model}** is saved. The weekly update passed while it was "
+            "scored, so it already shows on the relevant boards."
+        )
     if hvg_rows:
-        summary += f" So is **{hvg_name(model)}**."
+        summary += f" So does **{hvg_name(model)}**."
+    summary += f"\n\nModel names used this week: {len(names)} of {NAMES_PER_WEEK}."
     return reply(PUBLISHED, summary, submission_id)
 
 
@@ -803,7 +866,7 @@ def _marker(modality: str, area: str, category: str, hvg: str, public: str) -> s
 def _view_html(
     pages: Pages, modality: str, area: str, category: str, hvg: str, public: str
 ) -> str:
-    """The tables of one view after a marker of its pills, once per results file.
+    """The tables of one view after a marker of its pills, once per build of pages.
 
     Each family keeps the variant chosen on the public tasks of the modality, so
     the same variant shows on every view of the modality.
@@ -916,7 +979,7 @@ def _init(request: gr.Request):
     public = HIDE if params.get("public") == HIDE else SHOW
     page = (
         gr.Tabs(selected=tab),
-        nav_html(tab, version),
+        nav_html(tab, version) + (STALE_NOTICE if pages.stale else ""),
         pages.hero,
         _view_html(pages, modality, area, category, hvg, public),
         gr.Radio(choices=modality_choices(by_id), value=modality),
@@ -1141,7 +1204,6 @@ def build_demo() -> gr.Blocks:
             status_html,
             show_progress="hidden",
         )
-        evaluation_event.then(None, js=RELOAD_AFTER_EVALUATION_JS)
         modality_in.change(_download_help, modality_in, download_md)
 
         pills = [modality_f, area_f, task_f, hvg_f, public_f]

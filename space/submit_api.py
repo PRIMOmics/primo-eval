@@ -14,8 +14,9 @@ Gradio checks that a file comes from an upload only when its payload carries the
 marker, a caller could send the path of any file of the Space, so the endpoint
 refuses such a payload.
 
-An account can publish ``SUBMISSIONS_PER_DAY`` submissions in 24 hours, through
-the form and the endpoint together. A file can weigh ``MAX_FILE_SIZE`` at most.
+An account can send ``SUBMISSIONS_PER_DAY`` submissions in 24 hours, through the
+form and the endpoint together, under ``NAMES_PER_WEEK`` model names a week at
+most (``weekly.py``). A file can weigh ``MAX_FILE_SIZE`` at most.
 Each submission gives an institution of ``MIN_INSTITUTION_LETTERS`` letters or
 more, and describes its method in ``notes`` in ``MIN_METHOD_LENGTH`` characters or
 more.
@@ -29,14 +30,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 
 import pandas as pd
-from results import (
-    IS_BASELINE,
-    OWNER,
-    SUBMISSION_ID,
-    with_baseline_flag,
-    with_owner,
-    with_submission_id,
-)
+from results import SUBMISSION_ID, account_rows
 
 PUBLISHED = "published"
 REFUSED = "refused"
@@ -56,14 +50,8 @@ def reply(status: str, message: str, submission_id: str = "") -> dict:
 
 
 def recent_submissions(df: pd.DataFrame, owner: str, now: datetime) -> int:
-    """How many submissions ``owner`` published in the 24 hours before ``now``."""
-    since = (now - timedelta(days=1)).strftime(SUBMITTED_AT)
-    rows = with_submission_id(with_owner(with_baseline_flag(df)))
-    recent = rows[
-        (rows[OWNER] == owner)
-        & ~rows[IS_BASELINE]
-        & (rows["submitted_at"].astype(str) >= since)
-    ]
+    """How many submissions ``owner`` sent in the 24 hours before ``now``."""
+    recent = account_rows(df, owner, now - timedelta(days=1))
     return int(recent[SUBMISSION_ID].nunique())
 
 
