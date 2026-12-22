@@ -170,6 +170,12 @@ release PR. Deploy soon after it: until the deploy, `primo download` of the rele
 already reads the new data, and the live Space refuses a file with a dataset that
 its version does not list.
 
+Open a version on a Monday, just after the weekly update of the boards (Sunday at
+23:59, Paris time). Step 3 scores again only the latest submission of an entry on
+each task, and keeps its date. A board shows a submission only after the next
+update, so an entry sent again since the last update would leave the new board
+until then.
+
 ### Open version 0.1
 
 Version `0.1` is the first board version. The rows written before versions existed
